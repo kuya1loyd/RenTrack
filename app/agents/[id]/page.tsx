@@ -50,6 +50,7 @@ type AgentProperty = {
   imageUrl?: string | null;
   imageUrls?: string[];
   rentAmount?: number;
+  monthlyRevenue?: number;
 };
 
 type AgentUnit = {
@@ -63,6 +64,8 @@ type AgentUnit = {
   imageUrl?: string | null;
   imageUrls?: string[];
   agentId?: string;
+  type?: string;
+  name?: string;
 };
 
 type ContactForm = {
@@ -343,13 +346,31 @@ function AgentProfilePageContent() {
   const matchedUnits = useMemo(() => {
     if (!agent) return [];
     return units.filter((unit) => {
+      const parentProp = properties.find((p) => p.id === unit.propertyId);
+      const isParentHouse = Boolean(
+        parentProp && (
+          ["house", "villa", "residential"].includes((parentProp.type || "").toLowerCase()) ||
+          /house|villa|camella|home|subdivision/i.test(parentProp.name || "")
+        )
+      );
+      const isUnitHouse = Boolean(
+        ["house", "villa", "residential"].includes((unit.type || "").toLowerCase()) ||
+        /house|villa|camella|home/i.test(unit.name || "") ||
+        /house/i.test(unit.unitNumber || "")
+      );
+
+      // Exclude units belonging to residential houses that are already listed under properties
+      if (isParentHouse || (isUnitHouse && parentProp)) {
+        return false;
+      }
+
       if (unit.agentId === agent.id) return true;
       if (unit.propertyId && matchedPropertyIds.has(unit.propertyId)) return true;
       const unitAddr = (unit.address || "").toLowerCase();
       if (agentTokens.length > 0 && agentTokens.some(tok => unitAddr.includes(tok))) return true;
       return false;
     });
-  }, [agent, units, matchedPropertyIds, agentTokens]);
+  }, [agent, units, properties, matchedPropertyIds, agentTokens]);
 
   const totalCaredCount = matchedProperties.length + matchedUnits.length;
 
@@ -697,9 +718,20 @@ function AgentProfilePageContent() {
                               <span className={styles.propertyType}>{normalizedType(property.type)}</span>
                               <h3>{property.name}</h3>
                             </div>
-                            <Building2 size={18} aria-hidden="true" />
+                            {(property.type || "").toLowerCase() === "house" || (property.type || "").toLowerCase() === "residential" || /house|villa|camella|home/i.test(property.name) ? (
+                              <Home size={18} aria-hidden="true" className="text-slate-500" />
+                            ) : (
+                              <Building2 size={18} aria-hidden="true" />
+                            )}
                           </div>
                           <p className={styles.propertyLocation}><MapPin size={14} aria-hidden="true" />{property.location}</p>
+                          {(() => {
+                            const propUnits = units.filter(u => u.propertyId === property.id);
+                            const propRent = Number(property.monthlyRevenue || property.rentAmount || propUnits[0]?.rentAmount || 0);
+                            return propRent > 0 ? (
+                              <p className={styles.unitPriceTag}>₱{propRent.toLocaleString()} / month</p>
+                            ) : null;
+                          })()}
                           <button
                             type="button"
                             onClick={() => {
