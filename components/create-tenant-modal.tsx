@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import React, { useState, useMemo, type FormEvent } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, UserPlus, Eye, EyeOff, Mail, Phone, MapPin, Lock, CheckCircle2, AlertCircle, User, Home, Building2, CreditCard } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -23,7 +23,18 @@ interface CreateTenantModalProps {
   }) => Promise<void>;
   submitting: boolean;
   properties?: Array<{ id: string; name: string; location?: string }>;
-  units?: Array<{ id: string; propertyId?: string; unitNumber: string; rentAmount?: number; status?: string; tenantId?: string | null; name?: string; address?: string; city?: string }>;
+  units?: Array<{
+    id: string;
+    propertyId?: string;
+    propertyName?: string;
+    unitNumber: string;
+    rentAmount?: number;
+    status?: string;
+    tenantId?: string | null;
+    name?: string;
+    address?: string;
+    city?: string;
+  }>;
 }
 
 export default function CreateTenantModal({
@@ -77,7 +88,7 @@ export default function CreateTenantModal({
 
   const selectedUnit = units.find((u) => u.id === selectedUnitId);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const effectivePropName = selectedProperty?.name || (selectedUnit as any)?.name || (selectedUnit as any)?.propertyName;
     const effectivePropId = (selectedPropertyId && !selectedPropertyId.startsWith("prop_")) ? selectedPropertyId : selectedUnit?.propertyId;
@@ -105,7 +116,13 @@ export default function CreateTenantModal({
           exit={{ opacity: 0 }}
           className="fixed inset-0 z-[9999] flex items-center justify-center p-4"
         >
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
+          <button
+            type="button"
+            aria-label="Close backdrop"
+            tabIndex={-1}
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm border-0 cursor-default"
+            onClick={onClose}
+          />
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
