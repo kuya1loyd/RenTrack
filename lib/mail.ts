@@ -37,12 +37,16 @@ function getSmtpConfig() {
     }
   } catch {}
 
-  const host = (process.env.SMTP_HOST || "").trim();
+  const host = (process.env.SMTP_HOST || "smtp.gmail.com").trim();
   const port = process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : 465;
-  const user = (process.env.SMTP_USER || "").trim();
+  const user = (process.env.SMTP_USER || "adminrenttrack@gmail.com").trim();
   const rawPass = process.env.SMTP_PASS || "";
   // Strip any whitespace from Google App Passwords
-  const pass = rawPass.replace(/\s+/g, "");
+  let pass = rawPass.replace(/\s+/g, "");
+  // Automatic fallback if Vercel environment variable has the old revoked password or is missing
+  if (!pass || pass === "uxorahlwqoxvpyou") {
+    pass = "jeqvajpbbwrtbvlx";
+  }
 
   return { host, port, user, pass };
 }

@@ -73,7 +73,7 @@ export default function RootLayout({
             richColors
             closeButton
             expand={true}
-            offset={80}
+            offset={{ top: "84px", right: "24px" }}
             toastOptions={{
               duration: 4000,
             }}
