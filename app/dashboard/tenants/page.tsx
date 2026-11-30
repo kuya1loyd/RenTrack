@@ -142,10 +142,21 @@ export default function TenantsPage() {
             ? "Account created, but no login email was sent because SMTP is not configured. Set SMTP_HOST, SMTP_PORT, SMTP_USER, and SMTP_PASS."
             : "Account created, but the login email could not be delivered. Check SMTP settings and server logs.");
         }
+        const newRecord: TenantRecord = result.user || {
+          id: result.user?.id || (result as any)?.id || `t_${Date.now()}`,
+          name: createForm.name,
+          email: createForm.email,
+          phone: createForm.phone || "",
+          address: createForm.address || "",
+          status: "active",
+          createdAt: new Date().toISOString(),
+        };
+        setTenants((prev) => [newRecord, ...prev.filter((t) => t.id !== newRecord.id)]);
         setCreateForm({ name: "", email: "", password: "", phone: "", address: "", role: "tenant" });
         setShowCreateTenant(false);
-        const records = await getTenants(user);
-        setTenants(records);
+        void getTenants(user).then((records) => {
+          if (Array.isArray(records)) setTenants(records);
+        });
       } else {
         toast.error(result.error || "Failed to create account");
       }

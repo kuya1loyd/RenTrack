@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Users, UserPlus, Mail, Phone, MapPin, Eye, Trash2,
@@ -35,6 +35,12 @@ export default function TenantsPanel({
   onReload,
   onCreateTenant,
 }: TenantsPanelProps) {
+  const [localTenants, setLocalTenants] = useState<TenantRecord[]>(tenants);
+
+  useEffect(() => {
+    setLocalTenants(tenants);
+  }, [tenants]);
+
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive" | "pending">("all");
   const [viewingTenant, setViewingTenant] = useState<TenantRecord | null>(null);
@@ -52,7 +58,7 @@ export default function TenantsPanel({
 
   const filteredTenants = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return tenants.filter((tenant) => {
+    return localTenants.filter((tenant) => {
       if (statusFilter === "active" && tenant.status !== "active") return false;
       if (statusFilter === "inactive" && tenant.status === "active") return false;
       if (statusFilter === "pending" && (tenant.assignmentStatus !== "pending" || tenant.status !== "active")) return false;
@@ -72,11 +78,11 @@ export default function TenantsPanel({
       ].join(" ").toLowerCase();
       return haystack.includes(q);
     });
-  }, [tenants, searchQuery, statusFilter]);
+  }, [localTenants, searchQuery, statusFilter]);
 
-  const activeCount = useMemo(() => tenants.filter((t) => t.status === "active").length, [tenants]);
-  const inactiveCount = useMemo(() => tenants.filter((t) => t.status !== "active").length, [tenants]);
-  const pendingCount = useMemo(() => tenants.filter((t) => t.assignmentStatus === "pending" && t.status === "active").length, [tenants]);
+  const activeCount = useMemo(() => localTenants.filter((t) => t.status === "active").length, [localTenants]);
+  const inactiveCount = useMemo(() => localTenants.filter((t) => t.status !== "active").length, [localTenants]);
+  const pendingCount = useMemo(() => localTenants.filter((t) => t.assignmentStatus === "pending" && t.status === "active").length, [localTenants]);
 
 
 
@@ -111,6 +117,20 @@ export default function TenantsPanel({
       const data = await safeParseJson(res);
       if (data.success) {
         toast.success("Tenant updated successfully");
+        setLocalTenants((prev) =>
+          prev.map((t) =>
+            t.id === editingTenant.id
+              ? {
+                  ...t,
+                  name: editName,
+                  phone: editPhone,
+                  address: editAddress,
+                  contractStart: editContractStart || undefined,
+                  contractEnd: editContractEnd || undefined,
+                }
+              : t
+          )
+        );
         setEditingTenant(null);
         onReload();
       } else {
@@ -137,6 +157,7 @@ export default function TenantsPanel({
       const data = await safeParseJson(res);
       if (data.success) {
         toast.success("Tenant deleted successfully");
+        setLocalTenants((prev) => prev.filter((t) => t.id !== targetId));
         setDeleteTenantTarget(null);
         onReload();
         if (typeof window !== "undefined") {
@@ -176,7 +197,7 @@ export default function TenantsPanel({
               >
                 <span>
                   {statusFilter === "all"
-                    ? `All tenants (${tenants.length})`
+                    ? `All tenants (${localTenants.length})`
                     : statusFilter === "active"
                     ? `Active tenants (${activeCount})`
                     : statusFilter === "inactive"
@@ -193,7 +214,7 @@ export default function TenantsPanel({
               >
                 <span>All tenants</span>
                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                  {tenants.length}
+                  {localTenants.length}
                 </span>
               </DropdownMenuItem>
               <DropdownMenuItem
@@ -283,8 +304,8 @@ export default function TenantsPanel({
         {filteredTenants.length === 0 ? (
           <div className="px-5 py-12 text-center">
             <Users className="mx-auto mb-3 h-9 w-9 text-slate-300" />
-            <p className="text-sm font-semibold text-slate-700">{tenants.length ? "No tenants match this filter" : "No tenants yet"}</p>
-            <p className="mt-1 text-xs text-slate-500">{tenants.length ? "Try another search or status filter." : "Click 'Create Tenant' to register your first tenant."}</p>
+            <p className="text-sm font-semibold text-slate-700">{localTenants.length ? "No tenants match this filter" : "No tenants yet"}</p>
+            <p className="mt-1 text-xs text-slate-500">{localTenants.length ? "Try another search or status filter." : "Click 'Create Tenant' to register your first tenant."}</p>
           </div>
         ) : (
           <div className="table-scroll-box w-full max-w-full min-w-0 overflow-x-auto overflow-y-auto max-h-[680px]">

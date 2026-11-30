@@ -178,11 +178,11 @@ export default function AdminDashboard() {
   // Shared, cached datasets ("super useState") — see lib/admin-data-store.tsx
   const { refresh: refreshAdminData } = useAdminData();
   const [users, setUsers] = useAdminDataset("users");
-  const [properties] = useAdminDataset("properties");
-  const [units] = useAdminDataset("units");
+  const [properties, setProperties] = useAdminDataset("properties");
+  const [units, setUnits] = useAdminDataset("units");
   const [tenants, setTenants] = useAdminDataset("tenants");
   const [notifications, setNotifications] = useAdminDataset("notifications");
-  const [payments] = useAdminDataset("payments");
+  const [payments, setPayments] = useAdminDataset("payments");
   const [selectedReceiptPayment, setSelectedReceiptPayment] = useState<any | null>(null);
   const [paymentPeriod, setPaymentPeriod] = useState<"monthly" | "quarterly" | "yearly">("monthly");
   const [paymentReferenceDate, setPaymentReferenceDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -795,18 +795,28 @@ export default function AdminDashboard() {
       });
       const data = await parseJsonSafely(res);
       if (data.success) {
+        const createdUser: UserRecord = data.user || {
+          id: data.user?.id || `usr_${Date.now()}`,
+          name: newUserForm.name,
+          email: newUserForm.email,
+          role: newUserForm.role || "tenant",
+          phone: newUserForm.phone || "",
+          address: newUserForm.address || "",
+          status: "active",
+          createdAt: new Date().toISOString(),
+        };
+        setUsers((prev) => [createdUser, ...prev.filter((u) => u.id !== createdUser.id)]);
         toast.success(`Tenant account for ${newUserForm.name} created successfully. Login details sent to ${newUserForm.email}.`);
         setShowCreateUserModal(false);
         setNewUserForm({
           name: "",
           email: "",
-          password:
-            "",
+          password: "",
           role: "tenant",
           phone: "",
           address: "",
         });
-        await loadData();
+        void loadData();
       } else {
         toast.error(data.error || "Failed to create user");
       }
@@ -928,19 +938,47 @@ export default function AdminDashboard() {
           tenantPayload.propertyName = formData.propertyName;
           tenantPayload.rentAmount = formData.rentAmount;
         }
-        await fetch("/api/data/tenants", {
+        const tenantRes = await fetch("/api/data/tenants", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
           body: JSON.stringify(tenantPayload),
         });
+        const tenantData = await parseJsonSafely(tenantRes);
+        const createdTenant: TenantRecord = (tenantData as any)?.tenant || {
+          id: data.user?.id || (tenantData as any)?.id || `t_${Date.now()}`,
+          name: formData.name,
+          email: formData.email,
+          phone: formData.phone || null,
+          address: formData.address || null,
+          status: "active",
+          assignmentStatus: formData.unitId ? "confirmed" : "pending",
+          unitId: formData.unitId || null,
+          unitNumber: formData.unitNumber || null,
+          propertyName: formData.propertyName || null,
+          rentAmount: formData.rentAmount || 0,
+          createdAt: new Date().toISOString(),
+        };
+        setTenants((prev) => [createdTenant, ...prev.filter((t) => t.id !== createdTenant.id)]);
+        if (data.user) {
+          setUsers((prev) => [data.user, ...prev.filter((u) => u.id !== data.user.id)]);
+        }
+        if (formData.unitId) {
+          setUnits((prev) =>
+            prev.map((u) =>
+              u.id === formData.unitId
+                ? { ...u, status: "occupied", tenantId: createdTenant.id, tenantName: createdTenant.name }
+                : u
+            )
+          );
+        }
         if (data.emailSent) {
           toast.success(`Tenant account created and assigned. Login details were emailed to ${formData.email}.`);
         } else {
           toast.success("Tenant account created and assigned successfully.");
         }
         setShowCreateTenant(false);
-        loadData();
+        void loadData();
       } else {
         toast.error(data.error || "Failed to create tenant account");
       }

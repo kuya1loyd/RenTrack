@@ -362,7 +362,7 @@ export default function OwnerDashboard() {
 
       const fullLocation = `${fullStreetAddress ? `${fullStreetAddress}, ` : ""}${propertyForm.city.trim()}, ${propertyForm.province.trim()}`;
 
-      await addProperty({
+      const createdProperty = await addProperty({
         name: propertyForm.name.trim(),
         location: fullLocation,
         type: propertyForm.type,
@@ -378,6 +378,9 @@ export default function OwnerDashboard() {
         availabilityStatus: propertyForm.availabilityStatus,
         agentId: propertyForm.agentId || undefined,
       }, user?.id || "");
+      if (createdProperty) {
+        setProperties((prev) => [createdProperty, ...prev.filter((p) => p.id !== createdProperty.id)]);
+      }
       toast.success("Subdivision / house property registered successfully!");
       setShowCreateProperty(false);
       setPropertyForm({
@@ -401,7 +404,7 @@ export default function OwnerDashboard() {
         agentId: "",
       });
       setPropertyMaintenanceReason(PROPERTY_MAINTENANCE_REASONS[0]);
-      await loadData();
+      void loadData();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to create property");
     } finally {
@@ -456,13 +459,39 @@ export default function OwnerDashboard() {
         });
         const tenantResult = await safeParseJson(tenantResponse);
         if (!tenantResult.success) throw new Error(tenantResult.error || "Unable to create tenant record");
+        
+        const newTenant: TenantRecord = tenantResult.tenant || {
+          id: data.user?.id || `t_${Date.now()}`,
+          name: formData.name,
+          email: formData.email,
+          phone: formData.phone || null,
+          address: formData.address || null,
+          status: "active",
+          assignmentStatus: formData.unitId ? "confirmed" : "pending",
+          unitId: formData.unitId || null,
+          unitNumber: formData.unitNumber || null,
+          propertyName: formData.propertyName || null,
+          rentAmount: formData.rentAmount || 0,
+          createdAt: new Date().toISOString(),
+        };
+        setTenants((prev) => [newTenant, ...prev.filter((t) => t.id !== newTenant.id)]);
+        if (formData.unitId) {
+          setUnits((prev) =>
+            prev.map((u) =>
+              u.id === formData.unitId
+                ? { ...u, status: "occupied", tenantId: newTenant.id, tenantName: newTenant.name }
+                : u
+            )
+          );
+        }
+
         if (data.emailSent) {
           toast.success(`Tenant account created and assigned. Login details were emailed to ${formData.email}.`);
         } else {
           toast.success("Tenant account created and assigned successfully.");
         }
         setShowCreateTenantModal(false);
-        loadData();
+        void loadData();
       } else {
         toast.error(data.error || "Failed to create tenant account");
       }

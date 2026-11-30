@@ -2836,6 +2836,30 @@ export default function AgentDashboard() {
           initialUnit={selectedUnit}
           initialProperty={selectedProperty}
           onSuccess={async () => {
+            if (selectedTenant && (selectedUnit || selectedProperty)) {
+              setTenants((prev) =>
+                prev.map((t) =>
+                  t.id === selectedTenant.id
+                    ? {
+                        ...t,
+                        assignmentStatus: "pending",
+                        unitId: selectedUnit?.id || t.unitId,
+                        propertyName: selectedProperty?.name || selectedUnit?.propertyName || t.propertyName,
+                        unitNumber: selectedUnit?.unitNumber || t.unitNumber,
+                      }
+                    : t
+                )
+              );
+              if (selectedUnit) {
+                setUnits((prev) =>
+                  prev.map((u) =>
+                    u.id === selectedUnit.id
+                      ? { ...u, status: "occupied", tenantId: selectedTenant.id, tenantName: selectedTenant.name }
+                      : u
+                  )
+                );
+              }
+            }
             if (assigningInquiryId) {
               try {
                 await updateInquiryStatus(assigningInquiryId, "approved");
@@ -2845,7 +2869,7 @@ export default function AgentDashboard() {
               } catch {}
               setAssigningInquiryId(null);
             }
-            await loadData();
+            void loadData();
           }}
           onRequestTenantAccount={() => setShowAccountRequestModal(true)}
         />
