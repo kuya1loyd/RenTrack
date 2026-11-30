@@ -928,7 +928,7 @@ export default function LandingPage() {
   return (
     <main className="relative min-h-screen overflow-x-hidden bg-slate-50 text-slate-900" suppressHydrationWarning>
       {/* â”€â”€â”€ Navigation â”€â”€â”€ */}
-      <nav className="fixed left-0 right-0 top-0 z-50 border-b border-slate-200/80 bg-white/80 shadow-sm backdrop-blur-md transition-colors duration-300 hover:bg-white/90">
+      <nav className="fixed left-0 right-0 top-0 z-[1100] border-b border-slate-200 bg-white shadow-sm transition-colors duration-300">
         <div className="w-full px-4 sm:px-6 lg:px-8">
           <div className="relative flex h-16 items-center justify-between">
             <Link
@@ -2420,7 +2420,7 @@ export default function LandingPage() {
       </motion.section>
 
       {/* ─── Most Popular Destinations ─── */}
-      <motion.section id="destinations" className="py-16 bg-white scroll-mt-20" initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }} transition={{ duration: 0.6 }}>
+      <motion.section id="destinations" className="py-16 bg-white scroll-mt-24 relative z-0" initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }} transition={{ duration: 0.6 }}>
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <motion.div
             initial={{ opacity: 0, y: 20 }}

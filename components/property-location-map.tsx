@@ -541,7 +541,7 @@ export default function PropertyLocationMap({ hideHeader = false }: { hideHeader
     : "#";
 
   return (
-    <section className="space-y-4">
+    <section className="space-y-4 isolate z-0">
       {!hideHeader && (
         <header className="flex flex-col gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -801,8 +801,8 @@ export default function PropertyLocationMap({ hideHeader = false }: { hideHeader
           </p>
         </div>
       ) : (
-        <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-          <div className="h-[min(72vh,720px)] min-h-110 w-full relative">
+        <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm isolate z-0">
+          <div className="h-[min(72vh,720px)] min-h-110 w-full relative isolate z-0">
             <MapContainer center={[8.9475, 125.5406]} zoom={7} scrollWheelZoom className="h-full w-full">
               <TileLayer
                 attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
