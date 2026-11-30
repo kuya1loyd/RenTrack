@@ -68,7 +68,6 @@ export async function GET(request: NextRequest) {
       active.find((t) => t.assignment_status === "pending" && hasTarget(t)) ||
       active.find((t) => hasTarget(t)) ||
       active[0] ||
-      rows[0] ||
       null;
 
     const identityIds = Array.from(new Set([userId, ...rows.map((r) => r.id)]));
@@ -79,18 +78,19 @@ export async function GET(request: NextRequest) {
       getProperties().catch(() => [] as any[]),
     ]);
 
-    let unit: any =
-      (tenantRow?.unit_id && allUnits.find((u: any) => u.id === tenantRow.unit_id)) ||
-      allUnits.find((u: any) => u.tenantId && identityIds.includes(u.tenantId)) ||
-      (userName
-        ? allUnits.find(
-            (u: any) =>
-              u.status === "occupied" &&
-              u.tenantName &&
-              String(u.tenantName).trim().toLowerCase() === userName
-          )
-        : null) ||
-      null;
+    let unit: any = tenantRow
+      ? ((tenantRow?.unit_id && allUnits.find((u: any) => u.id === tenantRow.unit_id)) ||
+        allUnits.find((u: any) => u.tenantId && identityIds.includes(u.tenantId)) ||
+        (userName
+          ? allUnits.find(
+              (u: any) =>
+                u.status === "occupied" &&
+                u.tenantName &&
+                String(u.tenantName).trim().toLowerCase() === userName
+            )
+          : null) ||
+        null)
+      : null;
 
     let property: any = null;
     if (unit?.propertyId) {

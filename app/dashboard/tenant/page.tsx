@@ -385,13 +385,23 @@ export default function TenantDashboard() {
             <span className="text-xs text-slate-500">
               Outstanding: <strong className="text-slate-900">{formatCurrency(outstanding)}</strong>
             </span>
-            <Link
-              href="/dashboard/tenant/payments"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors"
-            >
-              <CreditCard className="h-3.5 w-3.5" />
-              <span>Make a Payment</span>
-            </Link>
+            {displayStatus === "confirmed" ? (
+              <Link
+                href="/dashboard/tenant/payments"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors"
+              >
+                <CreditCard className="h-3.5 w-3.5" />
+                <span>Make a Payment</span>
+              </Link>
+            ) : (
+              <div
+                title="Unit assignment is pending owner approval"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold"
+              >
+                <Clock className="h-3.5 w-3.5 text-amber-600" />
+                <span>Pending Owner Approval</span>
+              </div>
+            )}
           </div>
         </section>
 

@@ -124,7 +124,7 @@ export function AnimatedFilterDropdown({
   return (
     <div
       ref={containerRef}
-      className={cn("relative inline-block select-none", containerClassName)}
+      className={cn("relative w-full sm:w-auto min-w-0 max-w-full select-none", containerClassName)}
     >
       {/* Hidden native select for form compatibility */}
       <select
@@ -150,7 +150,7 @@ export function AnimatedFilterDropdown({
         disabled={disabled}
         onClick={() => !disabled && setIsOpen((prev) => !prev)}
         className={cn(
-          "group relative inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs transition-colors duration-150 cursor-pointer shadow-2xs bg-white dark:bg-gray-800",
+          "group relative flex w-full min-w-0 max-w-full items-center justify-between gap-1.5 rounded-xl border px-3 py-2 text-xs transition-colors duration-150 cursor-pointer shadow-2xs bg-white dark:bg-gray-800",
           isOpen
             ? "border-blue-500 ring-2 ring-blue-500/15 text-gray-900 dark:border-blue-400 dark:ring-blue-400/20 dark:text-white"
             : "border-gray-200 text-gray-700 hover:border-gray-300 hover:bg-gray-50/70 dark:border-gray-700 dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-750",
@@ -158,26 +158,28 @@ export function AnimatedFilterDropdown({
           className
         )}
       >
-        {/* Icon */}
-        {icon && <span className="shrink-0">{icon}</span>}
+        <div className="flex items-center gap-1.5 min-w-0 flex-1 truncate">
+          {/* Icon */}
+          {icon && <span className="shrink-0">{icon}</span>}
 
-        {/* Label */}
-        {label && (
-          <span className="font-medium text-gray-500 dark:text-gray-400 whitespace-nowrap">
-            {label}:
+          {/* Label */}
+          {label && (
+            <span className="font-medium text-gray-500 dark:text-gray-400 shrink-0">
+              {label}:
+            </span>
+          )}
+
+          {/* Selected Value Text */}
+          <span className="font-semibold text-gray-900 dark:text-white truncate">
+            {selectedOption.label}
           </span>
-        )}
-
-        {/* Selected Value Text */}
-        <span className="font-semibold text-gray-900 dark:text-white truncate max-w-[180px]">
-          {selectedOption.label}
-        </span>
+        </div>
 
         {/* Chevron arrow */}
         <motion.span
           animate={{ rotate: isOpen ? 180 : 0 }}
           transition={{ duration: 0.15, ease: "easeOut" }}
-          className="shrink-0 text-gray-400 group-hover:text-gray-600 dark:text-gray-500 dark:group-hover:text-gray-300 ml-0.5"
+          className="shrink-0 text-gray-400 group-hover:text-gray-600 dark:text-gray-500 dark:group-hover:text-gray-300 ml-1"
         >
           <ChevronDown className="h-3.5 w-3.5" />
         </motion.span>

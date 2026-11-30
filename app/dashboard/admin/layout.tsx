@@ -408,21 +408,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                           <Settings className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                           <span>Settings</span>
                         </Link>
-
-
-                        <div className="border-t border-gray-200 dark:border-gray-700 pt-1 mt-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowUserMenu(false);
-                              setShowMessages(true);
-                            }}
-                            className="w-full text-left px-3 py-2 flex items-center justify-between text-xs font-medium text-gray-700 dark:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"
-                          >
-                            <span>Messages</span>
-                            <span className="text-blue-600 font-medium">Open Inbox</span>
-                          </button>
-                        </div>
                       </div>
                     </motion.div>
                   </>

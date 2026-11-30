@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Download, Printer, X } from "lucide-react";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency, formatDate, cn } from "@/lib/utils";
 
 interface ReceiptModalProps {
   isOpen: boolean;
@@ -54,8 +54,11 @@ export default function ReceiptModal({ isOpen, onClose, receiptUrl, payment }: R
   const amountDue = Number(payment?.amountDue || amountPaid || 0);
   const balance = Number(payment?.balance ?? Math.max(0, amountDue - amountPaid));
 
-  const isPaid = (payment?.status || "").toLowerCase() === "paid";
-  const isPending = (payment?.status || "").toLowerCase() === "pending";
+  const statusLower = (payment?.status || "").toLowerCase();
+  const isPaid = statusLower === "paid";
+  const isPending = statusLower === "pending";
+  const isPartial = statusLower === "partial";
+  const isOverdue = statusLower === "overdue";
   const orNumber = payment?.id
     ? `RT-OR-${payment.id.replace(/[^a-zA-Z0-9]/g, "").slice(-8).toUpperCase()}`
     : "RT-OR-OFFICIAL";
@@ -113,6 +116,11 @@ export default function ReceiptModal({ isOpen, onClose, receiptUrl, payment }: R
     notesLower.includes("via agent") ||
     Boolean(payment?.verifiedBy?.toLowerCase().includes("agent"));
 
+  // Amount breakdown and Value Added Tax (12% VAT)
+  const vatRate = 0.12;
+  const netRent = amountPaid > 0 ? Math.round((amountPaid / (1 + vatRate)) * 100) / 100 : 0;
+  const taxAmount = amountPaid > 0 ? Math.round((amountPaid - netRent) * 100) / 100 : 0;
+
   const receiverDisplayName = isSentToAgent
     ? (parsedAgentName
         ? `Agent ${parsedAgentName.replace(/^agent\s+/i, "")}`
@@ -120,7 +128,7 @@ export default function ReceiptModal({ isOpen, onClose, receiptUrl, payment }: R
           ? payment.receivedBy
           : "Agent (Assigned Property Agent)")
     : (payment?.ownerName
-        ? `Owner ${payment.ownerName.replace(/^owner\s+/i, "")}`
+        ? (payment.ownerName.toLowerCase().startsWith("owner") ? payment.ownerName : `Owner ${payment.ownerName}`)
         : payment?.receivedBy || (payment?.propertyName ? `${payment.propertyName} Owner` : "Property Owner"));
 
   const handlePrint = () => {
@@ -189,12 +197,20 @@ export default function ReceiptModal({ isOpen, onClose, receiptUrl, payment }: R
                   className={`text-[10px] sm:text-[11px] font-semibold px-2 py-0.5 rounded-full uppercase tracking-wider shrink-0 ${
                     isPaid
                       ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                      : isPartial
+                      ? "bg-blue-500/20 text-blue-300 border border-blue-500/30"
                       : isPending
                       ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                      : "bg-blue-500/20 text-blue-300 border border-blue-500/30"
+                      : "bg-slate-500/20 text-slate-300 border border-slate-500/30"
                   }`}
                 >
-                  {isPaid ? "Paid & Verified" : isPending ? "Pending Owner Approval" : "Official Copy"}
+                  {isPaid
+                    ? "Paid & Verified"
+                    : isPartial
+                    ? "Partial Payment Recorded"
+                    : isPending
+                    ? "Pending Owner Approval"
+                    : "Official Copy"}
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5">
@@ -246,30 +262,30 @@ export default function ReceiptModal({ isOpen, onClose, receiptUrl, payment }: R
           </div>
 
           {/* Modal Scrollable Body */}
-          <div className="overflow-y-auto p-3 sm:p-5 bg-slate-100 flex justify-center">
+          <div className="overflow-y-auto p-4 sm:p-6 bg-slate-100 flex justify-center items-start flex-1 min-h-[400px]">
             {activeView === "attachment" && rawUrl ? (
-              <div className="w-full max-w-xl bg-white rounded-2xl p-4 border border-slate-200 shadow-sm text-center">
-                <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-200">
-                  <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    Attached Payment Screenshot / Proof
+              <div className="w-full max-w-lg flex flex-col items-center">
+                <div className="w-full flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-200 text-xs">
+                  <span className="font-bold text-slate-700 uppercase tracking-wider text-[11px]">
+                    Uploaded Payment Screenshot
                   </span>
                   <a
                     href={rawUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-xs font-semibold text-blue-600 hover:underline"
+                    className="font-semibold text-blue-600 hover:text-blue-700 hover:underline inline-flex items-center gap-1"
                   >
-                    Open Original in New Tab ↗
+                    Open Full Size ↗
                   </a>
                 </div>
                 {isPdf ? (
-                  <iframe src={rawUrl} title="Payment Attachment" className="h-[65vh] w-full rounded-xl border border-slate-200" />
+                  <iframe src={rawUrl} title="Payment Attachment" className="h-[65vh] w-full rounded-xl border border-slate-200 shadow-sm bg-white" />
                 ) : (
-                  <div className="flex justify-center bg-slate-900/5 rounded-xl p-3 border border-slate-200 max-h-[62vh] overflow-y-auto">
+                  <div className="w-full flex justify-center items-center rounded-xl bg-white p-2 shadow-sm border border-slate-200/80">
                     <img
                       src={rawUrl}
                       alt="Payment Attachment"
-                      className="max-h-full w-auto max-w-full rounded-lg object-contain shadow-sm"
+                      className="max-h-[68vh] w-auto max-w-full rounded-lg object-contain"
                     />
                   </div>
                 )}
@@ -284,11 +300,19 @@ export default function ReceiptModal({ isOpen, onClose, receiptUrl, payment }: R
                     'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
                 }}
               >
-                {/* Pending Notice for Tenant/Owner */}
+                {/* Pending / Partial Notice for Tenant/Owner */}
                 {isPending && (
                   <div className="no-print bg-amber-50 border border-amber-300 rounded p-2 mb-4 text-[11px] text-amber-900 text-center">
                     <p className="font-bold uppercase tracking-wider">Awaiting Owner Approval</p>
                     <p className="text-[10px] text-amber-800 mt-0.5">Rent ledger will adjust automatically once confirmed.</p>
+                  </div>
+                )}
+                {isPartial && (
+                  <div className="no-print bg-blue-50 border border-blue-200 rounded p-2.5 mb-4 text-[11px] text-blue-900 text-center">
+                    <p className="font-bold uppercase tracking-wider text-blue-800">Partial Payment Recorded</p>
+                    <p className="text-[10px] text-blue-700 mt-0.5">
+                      Paid {formatCurrency(amountPaid)} of {formatCurrency(amountDue)}. Balance due: {formatCurrency(balance)}.
+                    </p>
                   </div>
                 )}
 
@@ -313,62 +337,76 @@ export default function ReceiptModal({ isOpen, onClose, receiptUrl, payment }: R
 
                 {/* Cashier / Tenant / Unit Meta block */}
                 <div className="space-y-1 text-xs">
-                  <div className="flex justify-between items-baseline">
-                    <span className="text-slate-600">Tenant (Sender):</span>
-                    <span className="font-semibold text-slate-900 truncate max-w-[185px] text-right">
+                  <div className="flex justify-between items-baseline gap-2">
+                    <span className="text-slate-600 shrink-0">Tenant (Sender):</span>
+                    <span className="font-semibold text-slate-900 truncate max-w-[210px] text-right">
                       {payment?.tenantName || "Tenant"}
                     </span>
                   </div>
                   {payment?.propertyName && (
-                    <div className="flex justify-between items-baseline">
-                      <span className="text-slate-600">Property:</span>
-                      <span className="font-semibold text-slate-900 truncate max-w-[185px] text-right">
+                    <div className="flex justify-between items-baseline gap-2">
+                      <span className="text-slate-600 shrink-0">Property:</span>
+                      <span className="font-semibold text-slate-900 truncate max-w-[210px] text-right">
                         {payment.propertyName}
                       </span>
                     </div>
                   )}
                   {payment?.unitNumber && (
-                    <div className="flex justify-between items-baseline">
-                      <span className="text-slate-600">Unit:</span>
-                      <span className="font-semibold text-slate-900">Unit {payment.unitNumber}</span>
+                    <div className="flex justify-between items-baseline gap-2">
+                      <span className="text-slate-600 shrink-0">
+                        {payment.unitNumber.toLowerCase().includes("house") ? "House:" : "Unit:"}
+                      </span>
+                      <span className="font-semibold text-slate-900 text-right">
+                        {payment.unitNumber.toLowerCase().startsWith("unit ")
+                          ? payment.unitNumber
+                          : payment.unitNumber.toLowerCase().includes("house")
+                          ? payment.unitNumber
+                          : `Unit ${payment.unitNumber}`}
+                      </span>
                     </div>
                   )}
-                  <div className="flex justify-between items-baseline">
-                    <span className="text-slate-600">Payment Sent To:</span>
-                    <span className="font-semibold text-slate-900">
+                  <div className="flex justify-between items-baseline gap-2">
+                    <span className="text-slate-600 shrink-0">Payment Sent To:</span>
+                    <span className="font-semibold text-slate-900 text-right">
                       {isSentToAgent ? "Property Agent" : "Property Owner"}
                     </span>
                   </div>
-                  <div className="flex justify-between items-baseline">
-                    <span className="text-slate-600">
+                  <div className="flex justify-between items-baseline gap-2">
+                    <span className="text-slate-600 shrink-0">
                       {isSentToAgent ? "Received By (Agent):" : "Received By (Owner):"}
                     </span>
-                    <span className="font-bold text-slate-950 truncate max-w-[185px] text-right">
+                    <span className="font-bold text-slate-950 text-right leading-tight max-w-[210px]">
                       {receiverDisplayName}
                     </span>
                   </div>
-                  <div className="flex justify-between items-baseline">
-                    <span className="text-slate-600">Date:</span>
-                    <span className="font-semibold text-slate-900">{paymentDate}</span>
+                  <div className="flex justify-between items-baseline gap-2">
+                    <span className="text-slate-600 shrink-0">Date:</span>
+                    <span className="font-semibold text-slate-900 text-right">{paymentDate}</span>
                   </div>
-                  <div className="flex justify-between items-baseline">
-                    <span className="text-slate-600">Receipt No:</span>
-                    <span className="font-mono font-semibold text-slate-900">{orNumber}</span>
+                  <div className="flex justify-between items-baseline gap-2">
+                    <span className="text-slate-600 shrink-0">Receipt No:</span>
+                    <span className="font-mono font-semibold text-slate-900 text-right">{orNumber}</span>
                   </div>
                   <div className="flex justify-between items-center pt-0.5">
                     <span className="text-slate-600">Status:</span>
                     <span
-                      className={`text-[10px] font-black uppercase px-1.5 py-0.5 rounded ${
-                        isPaid ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+                      className={`text-[10px] font-black uppercase px-2 py-0.5 rounded tracking-wide ${
+                        isPaid
+                          ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                          : isPartial
+                          ? "bg-blue-100 text-blue-800 border border-blue-200"
+                          : isPending
+                          ? "bg-amber-100 text-amber-800 border border-amber-200"
+                          : "bg-slate-100 text-slate-800 border border-slate-200"
                       }`}
                     >
-                      {isPaid ? "PAID" : "PENDING"}
+                      {isPaid ? "PAID" : isPartial ? "PARTIAL" : isPending ? "PENDING" : statusLower.toUpperCase()}
                     </span>
                   </div>
                   {payment?.verifiedBy && (
-                    <div className="flex justify-between items-baseline text-[11px] text-slate-500 pt-0.5 border-t border-dotted border-slate-300">
-                      <span>Verified By:</span>
-                      <span className="font-medium text-slate-700 truncate max-w-[185px] text-right">
+                    <div className="flex justify-between items-baseline text-[11px] text-slate-500 pt-0.5 border-t border-dotted border-slate-300 gap-2">
+                      <span className="shrink-0">Verified By:</span>
+                      <span className="font-medium text-slate-700 truncate max-w-[210px] text-right">
                         {payment.verifiedBy}
                       </span>
                     </div>
@@ -378,62 +416,80 @@ export default function ReceiptModal({ isOpen, onClose, receiptUrl, payment }: R
                 {/* Dotted Divider 2 */}
                 <div className="border-b-2 border-dotted border-slate-900 my-3.5" />
 
-                {/* Column Headers (Name, Qty, Price) */}
+                {/* Itemized Table */}
                 <div className="text-xs">
-                  <div className="flex justify-between font-bold text-slate-900 pb-1.5">
-                    <span className="flex-1">Name</span>
-                    <span className="w-10 text-center">Qty</span>
-                    <span className="w-24 text-right">Price</span>
-                  </div>
-
-                  {/* Itemized Rows */}
-                  <div className="space-y-1.5 pt-1">
-                    <div className="flex justify-between items-start">
-                      <div className="flex-1 pr-2">
-                        <p className="font-medium text-slate-900 leading-snug">{paymentTypeDescription}</p>
-                        {payment?.stayStart && payment?.stayEnd && (
-                          <p className="text-[10px] text-slate-500 font-mono">
-                            {formatDate(payment.stayStart)} - {formatDate(payment.stayEnd)}
-                          </p>
-                        )}
-                        {payment?.notes && (
-                          <p className="text-[10px] text-slate-500 italic line-clamp-2">
-                            {payment.notes}
-                          </p>
-                        )}
-                      </div>
-                      <span className="w-10 text-center text-slate-700 font-mono">1</span>
-                      <span className="w-24 text-right font-bold text-slate-900 font-mono">
-                        {formatCurrency(amountPaid)}
-                      </span>
-                    </div>
-                  </div>
+                  <table className="w-full text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-dotted border-slate-900 text-slate-900 font-bold">
+                        <th className="text-left font-bold pb-1.5">Description</th>
+                        <th className="text-center font-bold pb-1.5 w-10">Qty</th>
+                        <th className="text-right font-bold pb-1.5 w-24">Price</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td className="py-2 pr-2 align-top">
+                          <p className="font-semibold text-slate-900 leading-snug">{paymentTypeDescription}</p>
+                          {payment?.stayStart && payment?.stayEnd && (
+                            <p className="text-[10px] text-slate-500 font-mono mt-0.5">
+                              {formatDate(payment.stayStart)} - {formatDate(payment.stayEnd)}
+                            </p>
+                          )}
+                          {payment?.notes && (
+                            <p className="text-[10px] text-slate-500 italic mt-0.5 break-words">
+                              {payment.notes.replace(/\s*·\s*\[Paid To:[^\]]*\]/gi, "").trim()}
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-2 text-center text-slate-700 font-mono align-top">1</td>
+                        <td className="py-2 text-right font-bold text-slate-900 font-mono align-top">
+                          {formatCurrency(amountPaid)}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
                 </div>
 
                 {/* Dotted Divider 3 */}
                 <div className="border-b-2 border-dotted border-slate-900 my-3.5" />
 
-                {/* Totals Section */}
-                <div className="space-y-2 text-xs">
-                  <div className="flex justify-between items-center text-base sm:text-lg font-black text-slate-950">
-                    <span>Sub Total</span>
-                    <span className="font-mono">{formatCurrency(amountPaid)}</span>
+                {/* Totals & Rent Breakdown Section */}
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex justify-between items-baseline text-slate-700">
+                    <span>Monthly Rent Due</span>
+                    <span className="font-mono font-medium text-slate-900">{formatCurrency(amountDue)}</span>
+                  </div>
+                  <div className="flex justify-between items-baseline text-slate-500 text-[11px]">
+                    <span>Tax Classification</span>
+                    <span className="font-medium text-slate-600">Residential Lease • VAT-Exempt</span>
                   </div>
 
-                  <div className="space-y-1 pt-1 text-xs">
-                    <div className="flex justify-between">
+                  <div className="flex justify-between items-center text-base sm:text-lg font-black text-slate-950 pt-2 border-t border-dotted border-slate-300">
+                    <span>Total Amount Paid</span>
+                    <span className="font-mono text-emerald-700">{formatCurrency(amountPaid)}</span>
+                  </div>
+
+                  <div className="space-y-1.5 pt-2 border-t border-dotted border-slate-300 text-xs">
+                    <div className="flex justify-between items-baseline">
                       <span className="uppercase text-slate-700">{displayMethod}</span>
                       <span className="font-bold text-slate-900 font-mono">{formatCurrency(amountPaid)}</span>
                     </div>
                     {referenceNumber && (
-                      <div className="flex justify-between text-[11px] text-slate-500">
+                      <div className="flex justify-between items-baseline text-[11px] text-slate-500">
                         <span>REF NO.</span>
                         <span className="font-mono font-medium text-slate-800">{referenceNumber}</span>
                       </div>
                     )}
-                    <div className="flex justify-between text-slate-700 pt-0.5">
-                      <span className="uppercase">CHANGE / BALANCE</span>
-                      <span className="font-bold text-slate-900 font-mono">{formatCurrency(balance)}</span>
+                    <div className="flex justify-between items-baseline text-slate-700 pt-1 border-t border-slate-100">
+                      <span className="uppercase font-bold text-slate-800">
+                        {balance > 0 ? "Remaining Balance Due" : "Change / Balance"}
+                      </span>
+                      <span className={cn(
+                        "font-bold font-mono",
+                        balance > 0 ? "text-amber-600 font-semibold" : "text-slate-900"
+                      )}>
+                        {formatCurrency(balance)}
+                      </span>
                     </div>
                   </div>
                 </div>

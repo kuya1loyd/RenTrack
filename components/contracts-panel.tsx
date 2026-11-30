@@ -17,6 +17,7 @@ type Contract = {
   id: string;
   ownerId: string;
   agentId?: string;
+  agentName?: string;
   propertyId: string;
   propertyName: string;
   tenantId?: string;
@@ -68,6 +69,7 @@ export default function ContractsPanel({ mode }: { mode: "owner" | "agent" }) {
   const [loading, setLoading] = useState(true);
   const [contractSearch, setContractSearch] = useState("");
   const [contractStatus, setContractStatus] = useState("all");
+  const [contractAgent, setContractAgent] = useState("all");
   const [contractProperty, setContractProperty] = useState("all");
   const [contractUnit, setContractUnit] = useState("all");
   const [contractPage, setContractPage] = useState(1);
@@ -159,16 +161,28 @@ export default function ContractsPanel({ mode }: { mode: "owner" | "agent" }) {
     const matched = agents.filter((agent) => agent.id === targetAgentId);
     return matched.length > 0 ? matched : agents;
   }, [agents, properties, units, propertyId]);
+
+  useEffect(() => {
+    if (recipientType === "agent" && !agentId && visibleAgents.length === 1) {
+      setAgentId(visibleAgents[0].id);
+    }
+  }, [recipientType, agentId, visibleAgents]);
+
   const filteredContracts = useMemo(() => contracts.filter((contract) => {
     const tenant = tenants.find((item) => item.id === contract.tenantId);
-    const unit = units.find((item) => item.id === tenant?.unitId);
-    const search = `${contract.id} ${contract.title} ${contract.propertyName} ${contract.tenantName || ""} ${contract.fileName || ""} ${contract.message || ""} ${contract.status} ${unit?.unitNumber || ""}`
+    const unit = units.find((item) => item.id === contract.propertyId || item.id === tenant?.unitId);
+    const prop = properties.find((p) => p.id === contract.propertyId);
+    const fallbackAgentId = contract.agentId || prop?.agentId || (unit as any)?.agentId || (unit as any)?.agent_id;
+    const agent = agents.find((item) => item.id === fallbackAgentId);
+    const agentName = contract.agentName || agent?.name || "";
+    const search = `${contract.id} ${contract.title} ${contract.propertyName} ${contract.tenantName || ""} ${agentName} ${contract.fileName || ""} ${contract.message || ""} ${contract.status} ${unit?.unitNumber || ""}`
       .toLowerCase().includes(contractSearch.trim().toLowerCase());
     return search &&
       (contractStatus === "all" || contract.status === contractStatus) &&
+      (contractAgent === "all" || fallbackAgentId === contractAgent || contract.agentId === contractAgent) &&
       (contractProperty === "all" || contract.propertyId === contractProperty) &&
       (contractUnit === "all" || tenant?.unitId === contractUnit);
-  }), [contracts, tenants, units, contractSearch, contractStatus, contractProperty, contractUnit]);
+  }), [contracts, tenants, units, properties, agents, contractSearch, contractStatus, contractAgent, contractProperty, contractUnit]);
   const visibleContracts = filteredContracts.slice((contractPage - 1) * CONTRACT_PAGE_SIZE, contractPage * CONTRACT_PAGE_SIZE);
 
   const load = async () => {
@@ -176,7 +190,7 @@ export default function ContractsPanel({ mode }: { mode: "owner" | "agent" }) {
     try {
       const [contractResponse, nextProperties, nextUnits, nextTenants, nextAgents] = await Promise.all([
         fetch("/api/data/contracts", { credentials: "include", headers: getPortalAuthHeaders(mode), cache: "no-store" }),
-        getProperties(user), getUnits(user), getTenants(user), mode === "owner" ? getAgents() : Promise.resolve([]),
+        getProperties(user), getUnits(user), getTenants(user), getAgents(),
       ]);
       const contractData = await safeParseJson(contractResponse);
       if (contractResponse.ok && contractData.success) {
@@ -229,7 +243,7 @@ export default function ContractsPanel({ mode }: { mode: "owner" | "agent" }) {
       window.removeEventListener("agent-contract-search", applyGlobalSearch);
     };
   }, []);
-  useEffect(() => { setContractPage(1); }, [contractSearch, contractStatus, contractProperty, contractUnit]);
+  useEffect(() => { setContractPage(1); }, [contractSearch, contractStatus, contractAgent, contractProperty, contractUnit]);
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const selected = event.target.files?.[0] || null;
@@ -468,17 +482,21 @@ export default function ContractsPanel({ mode }: { mode: "owner" | "agent" }) {
   const statusVariant = (status: Contract["status"]) => status === "sent" ? "success" : status === "requested" ? "warning" : "outline";
   const exportContracts = () => {
     const rows: Array<Array<string>> = [
-      ["Contract reference", "Title", "Tenant", "Property", "Unit", "Status", "Last updated", "File"],
+      ["Contract reference", "Title", "Agent", "Tenant", "Property", "Unit", "Status", "Last updated", "File"],
       ...filteredContracts.map((contract) => {
         const tenant = tenants.find((item) => item.id === contract.tenantId);
-        const unit = units.find((item) => item.id === tenant?.unitId);
+        const unit = units.find((item) => item.id === contract.propertyId || item.id === tenant?.unitId);
+        const prop = properties.find((p) => p.id === contract.propertyId);
+        const fallbackAgentId = contract.agentId || prop?.agentId || (unit as any)?.agentId || (unit as any)?.agent_id;
+        const agent = agents.find((item) => item.id === fallbackAgentId);
+        const agentName = contract.agentName || agent?.name || "—";
         return [
-          contract.id, contract.title, contract.tenantName || "—", contract.propertyName,
+          contract.id, contract.title, agentName, contract.tenantName || "—", contract.propertyName,
           unit?.unitNumber || "—", contract.status, contract.createdAt, contract.fileName || "—",
         ];
       }),
     ];
-    downloadExcelReport(`agent-contracts-${new Date().toISOString().slice(0, 10)}.xls`, [{ name: "Contracts", rows }]);
+    downloadExcelReport(`contracts-${new Date().toISOString().slice(0, 10)}.xls`, [{ name: "Contracts", rows }]);
   };
 
   return (
@@ -539,11 +557,17 @@ export default function ContractsPanel({ mode }: { mode: "owner" | "agent" }) {
         <div className="flex flex-col gap-2 border-b border-slate-100 p-3 sm:flex-row sm:items-center sm:p-4">
           <label className="relative min-w-0 flex-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input value={contractSearch} onChange={(event) => setContractSearch(event.target.value)} placeholder="Search contracts, tenants, or files…" aria-label="Search contracts" className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100" />
+            <input value={contractSearch} onChange={(event) => setContractSearch(event.target.value)} placeholder="Search contracts, agents, tenants, or files…" aria-label="Search contracts" className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100" />
           </label>
           <select value={contractStatus} onChange={(event) => setContractStatus(event.target.value)} aria-label="Filter contracts by status" className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700">
             <option value="all">All Status</option><option value="requested">Requested</option><option value="sent">Sent</option><option value="rejected">Declined</option>
           </select>
+          {agents.length > 0 && (
+            <select value={contractAgent} onChange={(event) => setContractAgent(event.target.value)} aria-label="Filter contracts by agent" className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700">
+              <option value="all">All agents</option>
+              {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+            </select>
+          )}
           <select value={contractProperty} onChange={(event) => { setContractProperty(event.target.value); setContractUnit("all"); }} aria-label="Filter contracts by property or unit" className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700">
             <option value="all">All properties &amp; units</option>
             {visibleProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}
@@ -560,16 +584,33 @@ export default function ContractsPanel({ mode }: { mode: "owner" | "agent" }) {
           <div className="py-10 text-center text-sm text-slate-500">No contracts match these filters.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[850px] border-collapse text-left">
+            <table className="w-full min-w-[900px] border-collapse text-left">
               <thead className="bg-[#f6f9fd]"><tr className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">
-                <th className="px-4 py-3">Contract</th><th className="px-4 py-3">Tenant</th><th className="px-4 py-3">Property / unit</th><th className="px-4 py-3">Updated</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th>
+                <th className="px-4 py-3">Contract</th><th className="px-4 py-3">Agent</th><th className="px-4 py-3">Tenant</th><th className="px-4 py-3">Property / unit</th><th className="px-4 py-3">Updated</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {visibleContracts.map((contract) => {
                   const tenant = tenants.find((item) => item.id === contract.tenantId);
                   const unit = units.find((item) => item.id === contract.propertyId || item.id === tenant?.unitId);
+                  const prop = properties.find((p) => p.id === contract.propertyId);
+                  const fallbackAgentId = contract.agentId || prop?.agentId || (unit as any)?.agentId || (unit as any)?.agent_id;
+                  const agent = agents.find((item) => item.id === fallbackAgentId);
+                  const agentName = contract.agentName || agent?.name;
+
                   return <tr key={contract.id} className="align-middle text-xs text-slate-700 transition-colors hover:bg-blue-50/40">
                     <td className="max-w-56 px-4 py-3"><p className="truncate font-semibold text-slate-900">{contract.title}</p><p className="mt-0.5 truncate text-[10px] text-slate-500">{contract.id}</p>{contract.message && <p className="mt-1 line-clamp-1 text-[10px] text-slate-500">{contract.message}</p>}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {agentName ? (
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-semibold text-slate-900">{agentName}</span>
+                          <span className="inline-flex items-center w-fit gap-1 rounded bg-blue-50 border border-blue-200 px-1.5 py-0.5 text-[9px] font-semibold text-blue-700">
+                            Agent
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 font-medium text-slate-800">{contract.tenantName || "—"}</td>
                     <td className="px-4 py-3"><p className="font-medium text-slate-800">{contract.propertyName}</p><p className="mt-0.5 text-[10px] text-slate-500">{unit ? `Unit ${unit.unitNumber}` : "—"}</p></td>
                     <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatDate(contract.createdAt)}</td>

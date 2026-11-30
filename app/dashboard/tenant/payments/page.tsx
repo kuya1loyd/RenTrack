@@ -24,8 +24,9 @@ import {
   CheckCircle2,
   Sparkles,
   UserCheck,
+  AlertCircle,
 } from "lucide-react";
-import { formatCurrency, formatDate, parseGcashReference } from "@/lib/utils";
+import { cn, formatCurrency, formatDate, parseGcashReference } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
 import {
   getPayments,
@@ -43,6 +44,7 @@ import {
 import { toast } from "sonner";
 import ReceiptModal from "@/components/receipt-modal";
 import TenantContracts from "@/components/tenant-contracts";
+import DigitalRentalContract from "@/components/digital-rental-contract";
 import { ManagementBanner } from "@/components/management-panel";
 
 export default function TenantPaymentsPage() {
@@ -115,15 +117,25 @@ export default function TenantPaymentsPage() {
         );
         setTenant(found || null);
 
-        // Also check /api/data/tenants/me to get the unit/property assigned agent if not directly on tenant
+        // Also check /api/data/tenants/me to get the unit/property assigned agent and live assignment status
         try {
           const res = await fetch("/api/data/tenants/me", { credentials: "include", cache: "no-store" });
           const meData = await safeParseJson(res);
           if (meData?.success && isMounted) {
             const unitAgentId = meData.unit?.agentId || meData.property?.agentId;
-            if (unitAgentId) {
-              setTenant((prev) => (prev ? { ...prev, assignedAgentId: unitAgentId } : prev));
-            }
+            const liveAssignmentStatus = meData.assignment?.assignmentStatus || meData.assignmentStatus;
+            setTenant((prev) => {
+              if (!prev) return prev;
+              return {
+                ...prev,
+                ...(unitAgentId ? { assignedAgentId: unitAgentId } : {}),
+                ...(liveAssignmentStatus ? { assignmentStatus: liveAssignmentStatus } : {}),
+                ...(meData.assignment?.unitId ? { unitId: meData.assignment.unitId } : {}),
+                ...(meData.assignment?.propertyName ? { propertyName: meData.assignment.propertyName } : {}),
+                ...(meData.assignment?.unitNumber ? { unitNumber: meData.assignment.unitNumber } : {}),
+                ...(meData.assignment?.rentAmount ? { rentAmount: meData.assignment.rentAmount } : {}),
+              };
+            });
           }
         } catch {}
       })
@@ -166,27 +178,71 @@ export default function TenantPaymentsPage() {
     ? getTenantPaymentSummary(payments, user.id)
     : { totalPaid: 0, outstanding: 0, hasAwaitingConfirmation: false, waitingForConfirmation: null, hasConfirmedPayment: false };
 
-  // Outstanding balance defaults to 0 if none
-  const outstandingBalance = tenantPaymentSummary.outstanding;
-  const displayBalance = outstandingBalance;
-
   const myPayments = payments;
   const latestPayment = myPayments.length > 0 ? myPayments[0] : null;
   const rentAmount = tenant?.rentAmount && tenant.rentAmount > 0 ? tenant.rentAmount : (latestPayment?.amountDue && latestPayment.amountDue > 0 ? latestPayment.amountDue : 0);
+
+  // Outstanding balance reflects monthly rent if newly assigned and no payments cleared
+  const rawOutstanding = tenantPaymentSummary.outstanding;
+  const outstandingBalance = rawOutstanding > 0 ? rawOutstanding : (!tenantPaymentSummary.hasConfirmedPayment && rentAmount > 0 ? rentAmount : 0);
+  const displayBalance = outstandingBalance;
+
+  // Next payment due date computation
+  const nextDueDate = (() => {
+    if (latestPayment?.dueDate) {
+      if (latestPayment.status === "pending") return new Date(latestPayment.dueDate);
+      const nextMonth = new Date(latestPayment.dueDate);
+      nextMonth.setMonth(nextMonth.getMonth() + 1);
+      return nextMonth;
+    }
+    if (tenant?.contractStart) {
+      return new Date(tenant.contractStart);
+    }
+    const now = new Date();
+    const fifthThisMonth = new Date(now.getFullYear(), now.getMonth(), 5);
+    if (now.getDate() <= 5) return fifthThisMonth;
+    return new Date(now.getFullYear(), now.getMonth() + 1, 5);
+  })();
+
+  const daysUntilDue = Math.ceil((nextDueDate.getTime() - new Date().setHours(0, 0, 0, 0)) / (1000 * 60 * 60 * 24));
+
   const assignedAgent = tenant?.assignedAgentId
     ? agents.find((a) => a.id === tenant.assignedAgentId || a.id === (tenant as any)?.agentId) || null
     : null;
 
+  const hasAssignedRental = Boolean(tenant?.unitId || tenant?.propertyName || tenant?.unitNumber);
+  const isAssignmentApproved = Boolean(
+    tenant &&
+    tenant.assignmentStatus === "confirmed" &&
+    hasAssignedRental
+  );
+  const isAssignmentPending = Boolean(
+    tenant &&
+    (tenant.assignmentStatus === "pending" || (!isAssignmentApproved && hasAssignedRental))
+  );
+
   const openPaymentModal = (type: "regular" | "partial" | "advance" | "outstanding" = "regular") => {
+    if (!isAssignmentApproved) {
+      toast.error(
+        isAssignmentPending
+          ? "Your unit assignment is currently pending approval by the property owner. You cannot perform any payments until the owner approves your unit assignment."
+          : "You do not have an approved unit assignment. Payments cannot be made until your unit assignment is approved by the property owner."
+      );
+      return;
+    }
     setPaymentType(type);
     if (type === "regular") {
       setPaymentAmount(rentAmount > 0 ? String(rentAmount) : "0.00");
+      setPaymentNotes("Monthly Regular Rent Payment");
     } else if (type === "partial") {
       setPaymentAmount(rentAmount > 0 ? String(Math.round(rentAmount / 2)) : "0.00");
+      setPaymentNotes("Partial Rent Payment");
     } else if (type === "advance") {
       setPaymentAmount(rentAmount > 0 ? String(rentAmount) : "0.00");
+      setPaymentNotes("1 Month Advance Rent Payment");
     } else {
       setPaymentAmount(displayBalance > 0 ? String(displayBalance) : "0.00");
+      setPaymentNotes("Outstanding Balance Payment");
     }
     setPaymentMethod("gcash");
     setRecipientType(assignedAgent ? "agent" : "owner");
@@ -194,7 +250,6 @@ export default function TenantPaymentsPage() {
     setReceiptFile(null);
     setIsScanningReceipt(false);
     setOcrDetected(false);
-    setPaymentNotes("");
     setIsPaymentModalOpen(true);
   };
 
@@ -202,12 +257,16 @@ export default function TenantPaymentsPage() {
     setPaymentType(type);
     if (type === "regular") {
       setPaymentAmount(rentAmount > 0 ? String(rentAmount) : "0.00");
+      setPaymentNotes("Monthly Regular Rent Payment");
     } else if (type === "partial") {
       setPaymentAmount(rentAmount > 0 ? String(Math.round(rentAmount / 2)) : "0.00");
+      setPaymentNotes("Partial Rent Payment");
     } else if (type === "advance") {
       setPaymentAmount(rentAmount > 0 ? String(rentAmount) : "0.00");
+      setPaymentNotes("1 Month Advance Rent Payment");
     } else {
       setPaymentAmount(displayBalance > 0 ? String(displayBalance) : "0.00");
+      setPaymentNotes("Outstanding Balance Payment");
     }
   };
 
@@ -283,6 +342,12 @@ export default function TenantPaymentsPage() {
 
   const handlePaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (!isAssignmentApproved) {
+      toast.error("Cannot submit payment: Your unit assignment has not been approved by the property owner.");
+      return;
+    }
+
     const amountNum = Number(paymentAmount);
     if (!paymentAmount || isNaN(amountNum) || amountNum <= 0) {
       toast.error("Please enter a valid payment amount");
@@ -517,7 +582,7 @@ export default function TenantPaymentsPage() {
             {/* Two Side-by-Side Cards (Grid) */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               {/* Left Card: Outstanding balance */}
-              <div className="lg:col-span-8 rounded-2xl border border-slate-200 p-6 bg-white flex flex-col justify-between">
+              <div className="lg:col-span-7 rounded-2xl border border-slate-200 p-6 bg-white flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between">
                     <span className="text-base font-bold text-slate-900">
@@ -539,50 +604,128 @@ export default function TenantPaymentsPage() {
                     </span>
                     <div className="flex flex-col">
                       <span className="text-sm font-semibold text-slate-800">
-                        Outstanding balance
+                        Current rental balance
                       </span>
                       <span className="text-xs text-slate-500">
-                        {displayBalance === 0 ? "₱0.00 — all payments up to date" : "Based on verified rental records"}
+                        {displayBalance === 0 ? "₱0.00 — all payments up to date" : "Based on verified lease rent cost"}
                       </span>
                     </div>
                   </div>
+
+                  {!isAssignmentApproved && (
+                    <div className="mb-4 rounded-xl border border-amber-200/90 bg-amber-50/90 p-4 text-amber-900 shadow-2xs">
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
+                          <AlertCircle className="h-5 w-5" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h4 className="text-xs font-bold text-amber-950 uppercase tracking-wider">
+                              {isAssignmentPending ? "Unit Assignment Pending Owner Approval" : "No Approved Unit Assignment"}
+                            </h4>
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-900">
+                              Payments Disabled
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs text-amber-800 leading-relaxed">
+                            {isAssignmentPending
+                              ? "The rental unit assigned to you by your agent is currently awaiting confirmation from the property owner. You will be able to perform payments once the owner approves your unit assignment."
+                              : "You do not have a confirmed unit assignment from the property owner. Rent payments are disabled until your tenancy is approved."}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                {/* Primary Pay Rent Action Button */}
-                <div className="pt-4 flex flex-col sm:flex-row gap-3">
+                {/* Primary Pay Rent Action Buttons */}
+                <div className="pt-4 flex flex-wrap gap-3">
                   <button
                     type="button"
+                    disabled={!isAssignmentApproved}
                     onClick={() => openPaymentModal("regular")}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm sm:text-base shadow-xs hover:shadow transition-all cursor-pointer"
+                    className={cn(
+                      "inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-bold text-xs sm:text-sm shadow-xs transition-all",
+                      !isAssignmentApproved
+                        ? "bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200 shadow-none"
+                        : "bg-blue-600 hover:bg-blue-700 text-white hover:shadow cursor-pointer"
+                    )}
+                    title={!isAssignmentApproved ? "Unit assignment is pending owner approval" : "Pay regular rent"}
                   >
-                    <CreditCard className="h-5 w-5" />
-                    <span>Pay Rent / Submit Payment</span>
+                    <CreditCard className="h-4 w-4" />
+                    <span>Pay Rent / Regular</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!isAssignmentApproved}
+                    onClick={() => openPaymentModal("advance")}
+                    className={cn(
+                      "inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-bold text-xs sm:text-sm transition-all",
+                      !isAssignmentApproved
+                        ? "border border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed shadow-none"
+                        : "border border-blue-200 bg-blue-50/70 hover:bg-blue-100/70 text-blue-700 cursor-pointer"
+                    )}
+                    title={!isAssignmentApproved ? "Unit assignment is pending owner approval" : "Pay 1 month advance"}
+                  >
+                    <Sparkles className="h-4 w-4 text-blue-600" />
+                    <span>1 Month Advance</span>
                   </button>
                 </div>
               </div>
 
-              {/* Right Card: Rental Info */}
-              <div className="lg:col-span-4 rounded-2xl border border-slate-200 p-6 bg-white flex flex-col justify-between">
+              {/* Right Card: Due Date & Next Payment Due */}
+              <div className="lg:col-span-5 rounded-2xl border border-slate-200 p-6 bg-slate-50/60 flex flex-col justify-between">
                 <div>
-                  <span className="text-sm sm:text-base font-semibold text-slate-900">Rental Info</span>
-                  <p className="text-base sm:text-lg font-bold text-slate-900 mt-3">
-                    {tenant?.propertyName
-                      ? `${tenant.propertyName}${tenant.unitNumber ? ` - Unit ${tenant.unitNumber}` : ""}`
-                      : "Verified Rental Unit"}
-                  </p>
-                  <p className="text-xs text-slate-500 mt-1">
-                    {tenant?.rentAmount ? `${formatCurrency(tenant.rentAmount)} / month` : "₱0.00 / month"}
-                  </p>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Payment Schedule</span>
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      daysUntilDue < 0
+                        ? "bg-red-100 text-red-800 border border-red-200"
+                        : daysUntilDue <= 5
+                        ? "bg-amber-100 text-amber-800 border border-amber-200"
+                        : "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                    }`}>
+                      {daysUntilDue < 0
+                        ? `Overdue by ${Math.abs(daysUntilDue)} days`
+                        : daysUntilDue === 0
+                        ? "Due Today"
+                        : `Due in ${daysUntilDue} days`}
+                    </span>
+                  </div>
+
+                  <div className="mt-4 space-y-3">
+                    <div>
+                      <span className="text-xs text-slate-500 font-medium">Next Payment Due:</span>
+                      <p className="text-lg font-black text-slate-900 mt-0.5 flex items-center gap-1.5">
+                        <Calendar className="h-4 w-4 text-blue-600" />
+                        {formatDate(nextDueDate)}
+                      </p>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-200/80">
+                      <span className="text-xs text-slate-500 font-medium">Assigned Property &amp; Unit:</span>
+                      <p className="text-xs font-bold text-slate-800 mt-0.5">
+                        {tenant?.propertyName
+                          ? `${tenant.propertyName}${tenant.unitNumber ? ` — Unit ${tenant.unitNumber}` : ""}`
+                          : "Verified Rental Unit"}
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Rate: <strong className="text-slate-700">{tenant?.rentAmount ? `${formatCurrency(tenant.rentAmount)} / month` : "₱0.00"}</strong>
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("contract")}
-                  className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold shadow-xs transition-colors w-full mt-5 cursor-pointer"
-                >
-                  <FileText className="h-4 w-4 text-slate-600" />
-                  <span>View Rental Contract</span>
-                </button>
+                <div className="pt-4">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("contract")}
+                    className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-xs transition-colors w-full cursor-pointer"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-slate-600" />
+                    <span>View Digital Rental Contract</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -774,67 +917,33 @@ export default function TenantPaymentsPage() {
           transition={{ duration: 0.25 }}
           className="space-y-6"
         >
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-xs space-y-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-                  <FileText className="h-5 w-5 text-slate-700" />
-                  Rental Contract Details
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                  Your lease agreement, term dates, and property details
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab("payments")}
-                className="px-3.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-              >
-                ← Back to Payments
-              </button>
+          {tenant ? (
+            <DigitalRentalContract
+              tenant={tenant}
+              owner={{
+                name: "Property Owner",
+                email: "renttrackowner@gmail.com",
+                phone: "09395158432",
+              }}
+              agent={
+                assignedAgent
+                  ? {
+                      name: assignedAgent.name,
+                      email: assignedAgent.email,
+                      phone: assignedAgent.phone,
+                    }
+                  : undefined
+              }
+            />
+          ) : (
+            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center space-y-3">
+              <Home className="h-10 w-10 text-slate-300 mx-auto mb-2" />
+              <p className="text-base font-bold text-slate-800">No rental contract assigned yet</p>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                Once your property owner or managing agent assigns you to an apartment unit or house, your official digital lease agreement will be generated here.
+              </p>
             </div>
-
-            {tenant ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {[
-                  { label: "Property", value: tenant.propertyName || "Not assigned", icon: Building2 },
-                  { label: "Unit Number", value: tenant.unitNumber || "Not assigned", icon: Home },
-                  { label: "Monthly Rent", value: formatCurrency(tenant.rentAmount || 0), icon: CreditCard },
-                  {
-                    label: "Contract Start",
-                    value: tenant.contractStart ? formatDate(tenant.contractStart) : "Not set",
-                    icon: Calendar,
-                  },
-                  {
-                    label: "Contract End",
-                    value: tenant.contractEnd ? formatDate(tenant.contractEnd) : "Not set",
-                    icon: Calendar,
-                  },
-                  {
-                    label: "Lease Status",
-                    value: tenant.contractEnd && new Date(tenant.contractEnd) < new Date() ? "Expired" : "Active",
-                    icon: Clock,
-                  },
-                ].map((item, i) => (
-                  <div key={i} className="flex items-start gap-3 p-4 rounded-xl border border-slate-200 bg-slate-50/50">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-600 shrink-0">
-                      <item.icon className="h-4 w-4" />
-                    </div>
-                    <div>
-                      <p className="text-xs text-slate-500">{item.label}</p>
-                      <p className="text-sm font-semibold text-slate-900 mt-0.5">{item.value}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="text-center py-12 rounded-xl border border-dashed border-slate-200">
-                <Home className="h-10 w-10 text-slate-300 mx-auto mb-2" />
-                <p className="text-sm font-semibold text-slate-700">No rental contract assigned yet</p>
-                <p className="text-xs text-slate-400 mt-1">Contact your landlord or agent to be assigned to a unit.</p>
-              </div>
-            )}
-          </div>
+          )}
 
           <TenantContracts />
         </motion.div>
@@ -904,7 +1013,9 @@ export default function TenantPaymentsPage() {
                         Regular rent payment {rentAmount > 0 ? `(₱${rentAmount.toLocaleString("en-PH", { minimumFractionDigits: 2 })})` : "(₱0.00)"}
                       </option>
                       <option value="partial">Partial payment</option>
-                      <option value="advance">Advance rent payment</option>
+                      <option value="advance">
+                        1 Month Advance rent payment {rentAmount > 0 ? `(₱${rentAmount.toLocaleString("en-PH", { minimumFractionDigits: 2 })})` : "(1 Month)"}
+                      </option>
                       <option value="outstanding">
                         Pay outstanding balance (₱{displayBalance.toLocaleString("en-PH", { minimumFractionDigits: 2 })})
                       </option>

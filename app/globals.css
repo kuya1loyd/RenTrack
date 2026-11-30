@@ -391,6 +391,59 @@ html {
   content: "";
 }
 
+.user-location-marker-shell {
+  border: 0;
+  background: transparent;
+}
+
+.user-location-marker-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.user-location-marker {
+  position: relative;
+  display: flex;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #2563eb;
+  border: 3px solid #ffffff;
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.4), 0 3px 8px rgba(0, 0, 0, 0.35);
+  animation: user-pulse 2s infinite;
+}
+
+.user-location-label {
+  margin-top: 4px;
+  padding: 1px 7px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 9999px;
+  white-space: nowrap;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+  letter-spacing: 0.02em;
+}
+
+@keyframes user-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.5), 0 2px 6px rgba(0, 0, 0, 0.25);
+  }
+  70% {
+    box-shadow: 0 0 0 10px rgba(37, 99, 235, 0), 0 2px 6px rgba(0, 0, 0, 0.25);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0), 0 2px 6px rgba(0, 0, 0, 0.25);
+  }
+}
+
 .destination-map-marker {
   position: relative;
   width: 34px;

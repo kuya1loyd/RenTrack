@@ -113,6 +113,16 @@ export default function TenantMoveOutPage() {
       }
     }
 
+    if (!target?.id) {
+      target = {
+        id: "usr_builtin_owner",
+        name: "Property Owner",
+        email: "renttrackowner@gmail.com",
+        role: "owner",
+      };
+      setManager(target);
+    }
+
     if (target?.id) {
       window.dispatchEvent(
         new CustomEvent("renttrack-open-messages", {
@@ -137,10 +147,15 @@ export default function TenantMoveOutPage() {
     })
       .then(async (response) => {
         const data = (await safeParseJson(response)) as MoveOutResponse;
-        if (!response.ok || !data.success || !data.tenancy) {
+        if (!response.ok || !data.success) {
           throw new Error(data.error || "We could not load your tenancy and move-out requests.");
         }
-        setTenancy(data.tenancy);
+        setTenancy(data.tenancy || {
+          eligible: false,
+          issue: "unassigned",
+          message: "Your current tenancy is being processed.",
+          tenant: null,
+        });
         setRequests(data.requests || []);
         if (data.manager) {
           setManager(data.manager);
@@ -288,6 +303,52 @@ export default function TenantMoveOutPage() {
             Retry Connection
           </button>
         </div>
+      ) : requests.some((r) => r.status === "approved") ? (
+        /* Approved Move-Out Status */
+        <div className="rounded-2xl border border-emerald-200/90 bg-emerald-50/60 p-6 sm:p-8 shadow-xs">
+          <div className="flex flex-col md:flex-row items-center gap-6">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
+              <CheckCircle2 className="h-8 w-8" />
+            </div>
+
+            <div className="flex-1 space-y-1.5 text-center md:text-left">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase tracking-wider">
+                <Check className="h-3 w-3" />
+                <span>Move-Out Approved</span>
+              </div>
+              <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                Your Move-Out Request Has Been Approved
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 max-w-2xl leading-relaxed">
+                Your departure notice for <strong>{requests.find((r) => r.status === "approved")?.property_name || "your rental unit"}</strong> has been officially confirmed and approved by your property manager. Your tenancy has concluded successfully.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5 shrink-0 w-full md:w-auto">
+              <button
+                type="button"
+                onClick={handleChatManager}
+                disabled={loadingChat}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-98 text-white text-xs sm:text-sm font-semibold shadow-xs transition-all cursor-pointer disabled:opacity-75"
+              >
+                {loadingChat ? (
+                  <div className="h-4 w-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                ) : (
+                  <MessageSquare className="h-4 w-4" />
+                )}
+                <span>{manager?.name ? `Chat with ${manager.name}` : "Chat with Manager"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowStatusModal(true)}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-200 bg-white hover:bg-emerald-50 text-emerald-800 text-xs sm:text-sm font-semibold shadow-xs transition-colors cursor-pointer"
+              >
+                <FileText className="h-4 w-4 text-emerald-600" />
+                <span>View Clearance</span>
+              </button>
+            </div>
+          </div>
+        </div>
       ) : !tenancy?.eligible ? (
         /* Not eligible / Unconfirmed Tenancy */
         <div className="rounded-2xl border border-amber-200/90 bg-amber-50/50 p-6 sm:p-8 shadow-xs">
@@ -321,7 +382,7 @@ export default function TenantMoveOutPage() {
                 ) : (
                   <MessageSquare className="h-4 w-4" />
                 )}
-                <span>{manager?.name ? `Contact ${manager.name}` : "Contact Landlord"}</span>
+                <span>{manager?.name ? `Chat with ${manager.name}` : "Chat with Manager"}</span>
               </button>
               <button
                 type="button"
@@ -428,11 +489,9 @@ export default function TenantMoveOutPage() {
                       <span className="text-[11px] text-amber-900 font-medium">
                         Need to amend or expedite?
                       </span>
-                      {manager?.name && (
-                        <span className="text-[10px] text-amber-800/80">
-                          Manager: <strong className="font-semibold text-amber-950">{manager.name}</strong> ({manager.role === "agent" ? "Property Agent" : "Property Owner"})
-                        </span>
-                      )}
+                      <span className="text-[10px] text-amber-800/80">
+                        Manager: <strong className="font-semibold text-amber-950">{manager?.name || "Owner Property"}</strong> ({manager?.role === "agent" ? "Property Agent" : "Property Owner"})
+                      </span>
                     </div>
                     <button
                       type="button"
@@ -445,7 +504,7 @@ export default function TenantMoveOutPage() {
                       ) : (
                         <MessageSquare className="h-3.5 w-3.5" />
                       )}
-                      <span>{manager?.name ? `Chat ${manager.name}` : "Chat Manager"}</span>
+                      <span>Chat with {manager?.name || "Owner Property"}</span>
                     </button>
                   </div>
                 </div>
@@ -641,7 +700,7 @@ export default function TenantMoveOutPage() {
                 ) : (
                   <MessageSquare className="h-3.5 w-3.5 text-blue-600" />
                 )}
-                <span>{manager?.name ? `Contact ${manager.name} in Messages` : "Contact Landlord in Messages"}</span>
+                <span>{manager?.name ? `Chat with ${manager.name}` : "Chat with Manager"}</span>
               </button>
             </div>
           </div>
@@ -736,7 +795,7 @@ export default function TenantMoveOutPage() {
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-75"
                     >
                       <MessageSquare className="h-3.5 w-3.5 text-blue-600" />
-                      <span>{manager?.name ? `Message ${manager.name}` : "Message Manager"}</span>
+                      <span>{manager?.name ? `Chat with ${manager.name}` : "Chat with Manager"}</span>
                     </button>
                   </div>
                 </div>

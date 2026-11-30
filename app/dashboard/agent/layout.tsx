@@ -43,7 +43,7 @@ const navItems: AgentNavLink[] = [
     tab: "units",
     icon: Building2,
     children: [
-      { label: "Properties", tab: "properties", href: "/dashboard/agent#properties", icon: Home },
+      { label: "Housing Properties", tab: "properties", href: "/dashboard/agent#properties", icon: Home },
       { label: "Condo Units", tab: "units", href: "/dashboard/agent#units", icon: DoorOpen },
     ],
   },

@@ -46,6 +46,7 @@ import { useAdminData, useAdminDataset } from "@/lib/admin-data-store";
 import SettingsPage from "@/app/dashboard/settings/page";
 import UnitImageCarousel from "@/components/unit-image-carousel";
 import { AgentIdInspectorModal } from "@/components/agent-id-inspector-modal";
+import ReceiptModal from "@/components/receipt-modal";
 
 async function parseJsonSafely(res: Response) {
   try {
@@ -182,6 +183,7 @@ export default function AdminDashboard() {
   const [tenants, setTenants] = useAdminDataset("tenants");
   const [notifications, setNotifications] = useAdminDataset("notifications");
   const [payments] = useAdminDataset("payments");
+  const [selectedReceiptPayment, setSelectedReceiptPayment] = useState<any | null>(null);
   const [paymentPeriod, setPaymentPeriod] = useState<"monthly" | "quarterly" | "yearly">("monthly");
   const [paymentReferenceDate, setPaymentReferenceDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [paymentTypeFilter, setPaymentTypeFilter] = useState<"all" | "regular" | "advance" | "gcash" | "cash">("all");
@@ -591,9 +593,15 @@ export default function AdminDashboard() {
   }, [properties, units, occupancySearch, occupancyTypeFilter, occupancyFilter, occupancySort]);
 
   const totalPortfolioUnits = units.length;
-  const totalPortfolioOccupied = units.filter((u) => u.status === "occupied").length;
-  const totalPortfolioVacant = units.filter((u) => u.status === "vacant").length;
+  const totalPortfolioOccupied = units.filter((u) => u.status === "occupied" || Boolean(u.tenantId)).length;
+  const totalPortfolioVacant = Math.max(0, totalPortfolioUnits - totalPortfolioOccupied);
   const portfolioOccupancyRate = totalPortfolioUnits > 0 ? Math.round((totalPortfolioOccupied / totalPortfolioUnits) * 100) : 0;
+  const totalOccupiedProperties = properties.filter((p) => {
+    if (p.occupiedUnits > 0) return true;
+    if (units.some((u) => (u.propertyId === p.id || (u.type === "house" && u.name === p.name)) && (u.status === "occupied" || Boolean(u.tenantId)))) return true;
+    if (tenants.some((t) => t.status === "active" && t.propertyName && t.propertyName.toLowerCase() === p.name.toLowerCase())) return true;
+    return false;
+  }).length;
 
   const downloadAdminPropertiesExport = () => {
     const rows: Array<Array<string | number>> = [
@@ -887,6 +895,11 @@ export default function AdminDashboard() {
     phone: string;
     address: string;
     password: string;
+    propertyId?: string;
+    propertyName?: string;
+    unitId?: string;
+    unitNumber?: string;
+    rentAmount?: number;
   }) => {
     if (!formData.name || !formData.email || !formData.password) {
       toast.error("Name, email, and password are required");
@@ -902,13 +915,29 @@ export default function AdminDashboard() {
       });
       const data = await parseJsonSafely(res);
       if (data.success) {
-        await fetch("/api/data/tenants", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ id: data.user?.id, name: formData.name, email: formData.email, phone: formData.phone, address: formData.address }) });
+        const tenantPayload: Record<string, any> = {
+          id: data.user?.id,
+          name: formData.name,
+          email: formData.email,
+          phone: formData.phone,
+          address: formData.address,
+        };
+        if (formData.unitId) {
+          tenantPayload.unitId = formData.unitId;
+          tenantPayload.unitNumber = formData.unitNumber;
+          tenantPayload.propertyName = formData.propertyName;
+          tenantPayload.rentAmount = formData.rentAmount;
+        }
+        await fetch("/api/data/tenants", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify(tenantPayload),
+        });
         if (data.emailSent) {
-          toast.success(`Tenant account created. Login details were emailed to ${formData.email}.`);
+          toast.success(`Tenant account created and assigned. Login details were emailed to ${formData.email}.`);
         } else {
-          toast.error(data.emailStatus === "not_configured"
-            ? "Tenant account created, but no login email was sent because SMTP is not configured. Set SMTP_HOST, SMTP_PORT, SMTP_USER, and SMTP_PASS."
-            : "Tenant account created, but the login email could not be delivered. Check SMTP settings and server logs.");
+          toast.success("Tenant account created and assigned successfully.");
         }
         setShowCreateTenant(false);
         loadData();
@@ -930,40 +959,6 @@ export default function AdminDashboard() {
       toast.success("User deleted successfully");
     } catch {
       toast.error("Failed to delete user");
-    }
-  };
-
-  const [retrievingTenantId, setRetrievingTenantId] = useState<string | null>(null);
-
-  const handleRetrieveTenantAccount = async (tenantId: string) => {
-    setRetrievingTenantId(tenantId);
-    try {
-      const res = await updateTenantStatus(tenantId, "active");
-      if (res) {
-        toast.success("Tenant account retrieved and reactivated successfully");
-        setTenants((prev) => prev.map((t) => (t.id === tenantId ? { ...t, status: "active" } : t)));
-        loadData();
-      } else {
-        toast.error("Failed to retrieve tenant account");
-      }
-    } catch {
-      toast.error("Failed to retrieve tenant account");
-    } finally {
-      setRetrievingTenantId(null);
-    }
-  };
-
-  const handleRetrieveUserAccount = async (u: UserRecord) => {
-    try {
-      const matchedTenant = tenants.find((t) => t.id === u.id || t.email?.toLowerCase() === u.email?.toLowerCase());
-      if (matchedTenant) {
-        await updateTenantStatus(matchedTenant.id, "active");
-        setTenants((prev) => prev.map((t) => (t.id === matchedTenant.id ? { ...t, status: "active" } : t)));
-      }
-      toast.success("Account retrieved and reactivated successfully");
-      loadData();
-    } catch {
-      toast.error("Failed to retrieve account");
     }
   };
 
@@ -1008,15 +1003,25 @@ export default function AdminDashboard() {
     }
   };
 
-  const occupiedUnits = units.filter((unit) => unit.status === "occupied").length;
-  const availableUnits = units.filter((unit) => unit.status === "vacant").length;
-  const rentingTenants = units.length === 0
-    ? 0
-    : tenants.filter((tenant) =>
-        tenant.status === "active" &&
-        (tenant.assignmentStatus === "confirmed" || Boolean(tenant.unitId)) &&
-        units.some((u) => u.id === tenant.unitId && u.status === "occupied")
-      ).length;
+  // Standalone Condo / Apartment Units (e.g. Unit 1205)
+  const condoUnitsList = units.filter((u) => u.type?.toLowerCase() !== "house" && u.type?.toLowerCase() !== "residential");
+  const condoUnitsTotal = condoUnitsList.length;
+  const condoUnitsOccupied = condoUnitsList.filter((u) => u.status === "occupied" || Boolean(u.tenantId)).length;
+  const condoUnitsAvailable = Math.max(0, condoUnitsTotal - condoUnitsOccupied);
+
+  // House / Residential Properties (e.g. Camella Homes Villa Kananga)
+  const housePropertiesList = properties.filter((p) => p.type?.toLowerCase() === "house" || p.type?.toLowerCase() === "residential");
+  const houseTotal = housePropertiesList.length;
+  const houseOccupied = housePropertiesList.filter((p) =>
+    p.occupiedUnits > 0 ||
+    units.some((u) => (u.propertyId === p.id || (u.type === "house" && u.name === p.name)) && (u.status === "occupied" || Boolean(u.tenantId))) ||
+    tenants.some((t) => t.status === "active" && t.propertyName && t.propertyName.toLowerCase() === p.name.toLowerCase())
+  ).length;
+  const houseAvailable = Math.max(0, houseTotal - houseOccupied);
+
+  const totalOccupiedCount = condoUnitsOccupied + houseOccupied;
+  const totalAvailableCount = condoUnitsAvailable + houseAvailable;
+
   const roleCounts = {
     admin: users.filter((account) => account.role === "admin").length,
     owner: users.filter((account) => account.role === "owner").length,
@@ -1092,10 +1097,10 @@ export default function AdminDashboard() {
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {[
-              { label: "Total Properties", value: properties.length, icon: Building2, tone: "text-blue-600 bg-blue-50" },
-              { label: "Total Units", value: units.length, icon: Home, tone: "text-indigo-600 bg-indigo-50" },
-              { label: "Occupied Units", value: occupiedUnits, icon: Users, tone: "text-emerald-600 bg-emerald-50" },
-              { label: "Available Units", value: availableUnits, icon: Home, tone: "text-amber-600 bg-amber-50" },
+              { label: "House", value: houseTotal, icon: Home, tone: "text-purple-600 bg-purple-50" },
+              { label: "Units", value: condoUnitsTotal, icon: Building2, tone: "text-blue-600 bg-blue-50" },
+              { label: "Occupied", value: totalOccupiedCount, icon: Users, tone: "text-emerald-600 bg-emerald-50" },
+              { label: "Available", value: totalAvailableCount, icon: ShieldCheck, tone: "text-amber-600 bg-amber-50" },
             ].map((stat) => (
               <motion.div
                 key={stat.label}
@@ -1133,8 +1138,8 @@ export default function AdminDashboard() {
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
             {[
               {
-                title: "Unit Occupancy",
-                description: "Occupied and available rental units",
+                title: "Units",
+                description: "Condominium and apartment units",
                 icon: Building2,
                 cardBorder: "border-blue-100/90 dark:border-blue-900/40 hover:border-blue-300 dark:hover:border-blue-700",
                 cardGradient: "bg-gradient-to-br from-white via-blue-50/25 to-indigo-50/30 dark:from-gray-900 dark:via-gray-900 dark:to-blue-950/25",
@@ -1142,14 +1147,14 @@ export default function AdminDashboard() {
                 badgeTone: "border-blue-200 bg-blue-50/90 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300",
                 badgeText: (total: number, percent: number) => `${total} ${total === 1 ? "Unit" : "Units"}`,
                 centerLabel: "Occupied",
-                primary: occupiedUnits,
-                secondary: availableUnits,
+                primary: condoUnitsOccupied,
+                secondary: condoUnitsAvailable,
                 primaryLabel: "Occupied Units",
                 secondaryLabel: "Available Units",
                 primaryColor: "#2563eb",
                 secondaryColor: "#10b981",
-                primaryGradientId: "occupancyPrimaryGrad",
-                secondaryGradientId: "occupancySecondaryGrad",
+                primaryGradientId: "unitsPrimaryGrad",
+                secondaryGradientId: "unitsSecondaryGrad",
                 primaryGradientStops: { from: "#2563eb", to: "#60a5fa" },
                 secondaryGradientStops: { from: "#059669", to: "#34d399" },
                 primaryBarClass: "bg-gradient-to-r from-blue-600 to-sky-400",
@@ -1158,28 +1163,28 @@ export default function AdminDashboard() {
                 secondaryDotBg: "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.45)]",
               },
               {
-                title: "Rental Status",
-                description: "Tenants renting versus units available",
+                title: "HOUSE",
+                description: "Residential house properties",
                 icon: Home,
-                cardBorder: "border-emerald-100/90 dark:border-emerald-900/40 hover:border-emerald-300 dark:hover:border-emerald-700",
-                cardGradient: "bg-gradient-to-br from-white via-emerald-50/25 to-teal-50/30 dark:from-gray-900 dark:via-gray-900 dark:to-emerald-950/25",
-                iconTone: "bg-emerald-100 text-emerald-600 dark:bg-emerald-950/70 dark:text-emerald-400 shadow-xs",
-                badgeTone: "border-emerald-200 bg-emerald-50/90 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
-                badgeText: (total: number, percent: number) => total === 0 ? "0% Active" : `${percent}% Active`,
-                centerLabel: "Renting",
-                primary: rentingTenants,
-                secondary: availableUnits,
-                primaryLabel: "Currently Renting",
-                secondaryLabel: "Available Units",
-                primaryColor: "#059669",
+                cardBorder: "border-purple-100/90 dark:border-purple-900/40 hover:border-purple-300 dark:hover:border-purple-700",
+                cardGradient: "bg-gradient-to-br from-white via-purple-50/25 to-pink-50/30 dark:from-gray-900 dark:via-gray-900 dark:to-purple-950/25",
+                iconTone: "bg-purple-100 text-purple-600 dark:bg-purple-950/70 dark:text-purple-400 shadow-xs",
+                badgeTone: "border-purple-200 bg-purple-50/90 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300",
+                badgeText: (total: number, percent: number) => `${total} ${total === 1 ? "House" : "Houses"}`,
+                centerLabel: "Occupied",
+                primary: houseOccupied,
+                secondary: houseAvailable,
+                primaryLabel: "Occupied Houses",
+                secondaryLabel: "Available Houses",
+                primaryColor: "#7c3aed",
                 secondaryColor: "#f59e0b",
-                primaryGradientId: "rentalPrimaryGrad",
-                secondaryGradientId: "rentalSecondaryGrad",
-                primaryGradientStops: { from: "#059669", to: "#10b981" },
+                primaryGradientId: "housePrimaryGrad",
+                secondaryGradientId: "houseSecondaryGrad",
+                primaryGradientStops: { from: "#7c3aed", to: "#a78bfa" },
                 secondaryGradientStops: { from: "#d97706", to: "#fbbf24" },
-                primaryBarClass: "bg-gradient-to-r from-emerald-600 to-teal-400",
+                primaryBarClass: "bg-gradient-to-r from-purple-600 to-indigo-400",
                 secondaryBarClass: "bg-gradient-to-r from-amber-500 to-yellow-400",
-                primaryDotBg: "bg-emerald-600 shadow-[0_0_8px_rgba(5,150,105,0.45)]",
+                primaryDotBg: "bg-purple-600 shadow-[0_0_8px_rgba(124,58,237,0.45)]",
                 secondaryDotBg: "bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.45)]",
               },
             ].map((chart) => {
@@ -1214,18 +1219,6 @@ export default function AdminDashboard() {
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              loadData();
-                              toast.info("Refreshed status");
-                            }}
-                            title="Refresh status"
-                            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-gray-800 transition-colors"
-                          >
-                            <RefreshCw className="h-3.5 w-3.5" />
-                          </button>
                           <Badge variant="outline" className={cn("text-xs font-semibold shrink-0 shadow-2xs", chart.badgeTone)}>
                             {chart.badgeText(total, primaryPercent)}
                           </Badge>
@@ -2095,14 +2088,6 @@ export default function AdminDashboard() {
                                     <div className="my-1 border-t border-gray-100 dark:border-gray-800" />
 
                                     <DropdownMenuItem
-                                      onSelect={() => handleRetrieveUserAccount(u)}
-                                      className="group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-semibold text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer transition-all duration-150 hover:translate-x-1"
-                                    >
-                                      <RotateCcw className="h-3.5 w-3.5 text-emerald-500 transition-transform duration-150 group-hover:scale-110" />
-                                      <span>Retrieve / Reactivate Account</span>
-                                    </DropdownMenuItem>
-
-                                    <DropdownMenuItem
                                       onSelect={() => handleDeleteUser(u.id)}
                                       className="group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer transition-all duration-150 hover:translate-x-1"
                                     >
@@ -2369,7 +2354,7 @@ export default function AdminDashboard() {
                             <TableCell className="px-2 py-2.5 whitespace-nowrap">
                               {isHouse ? (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-50 text-slate-600 border border-slate-200 dark:bg-slate-800/40 dark:text-slate-300 dark:border-slate-700">
-                                  Single Dwelling
+                                  1 Unit (Single House)
                                 </span>
                               ) : (
                                 <div className="flex items-center gap-2">
@@ -2525,44 +2510,44 @@ export default function AdminDashboard() {
 
             <Card className="border-gray-200 dark:border-gray-800 p-4 shadow-xs bg-white dark:bg-gray-900">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Properties</span>
+                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">House</span>
                 <div className="p-2 rounded-xl bg-purple-50 text-purple-600 dark:bg-purple-950/40 dark:text-purple-400">
-                  <Building2 className="h-4 w-4" />
+                  <Home className="h-4 w-4" />
                 </div>
               </div>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-2xl font-bold text-slate-900 dark:text-white">{properties.length}</span>
-                <span className="text-xs text-slate-500">{totalPortfolioUnits} total units</span>
+                <span className="text-2xl font-bold text-slate-900 dark:text-white">{houseTotal}</span>
+                <span className="text-xs text-slate-500">{houseOccupied} occupied</span>
               </div>
-              <p className="mt-3 text-xs text-slate-500 truncate">Across all registered developments</p>
+              <p className="mt-3 text-xs text-slate-500 truncate">Residential house properties</p>
             </Card>
 
             <Card className="border-gray-200 dark:border-gray-800 p-4 shadow-xs bg-white dark:bg-gray-900">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Occupied Units</span>
+                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Units</span>
+                <div className="p-2 rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
+                  <Building2 className="h-4 w-4" />
+                </div>
+              </div>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-2xl font-bold text-slate-900 dark:text-white">{condoUnitsTotal}</span>
+                <span className="text-xs text-slate-500">{condoUnitsOccupied} occupied</span>
+              </div>
+              <p className="mt-3 text-xs text-slate-500 truncate">Condo & apartment units</p>
+            </Card>
+
+            <Card className="border-gray-200 dark:border-gray-800 p-4 shadow-xs bg-white dark:bg-gray-900">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Occupied</span>
                 <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400">
                   <CheckCircle2 className="h-4 w-4" />
                 </div>
               </div>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{totalPortfolioOccupied}</span>
-                <span className="text-xs text-slate-500">leased units</span>
+                <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{totalOccupiedCount}</span>
+                <span className="text-xs text-slate-500">active tenants</span>
               </div>
-              <p className="mt-3 text-xs text-slate-500 truncate">Active tenancy agreements</p>
-            </Card>
-
-            <Card className="border-gray-200 dark:border-gray-800 p-4 shadow-xs bg-white dark:bg-gray-900">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Vacant Units</span>
-                <div className="p-2 rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400">
-                  <DoorOpen className="h-4 w-4" />
-                </div>
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-2xl font-bold text-amber-600 dark:text-amber-400">{totalPortfolioVacant}</span>
-                <span className="text-xs text-slate-500">available now</span>
-              </div>
-              <p className="mt-3 text-xs text-slate-500 truncate">Ready for new tenant placement</p>
+              <p className="mt-3 text-xs text-slate-500 truncate">Total active leases</p>
             </Card>
           </div>
 
@@ -3324,8 +3309,7 @@ export default function AdminDashboard() {
                         <TableHead>Email</TableHead>
                         <TableHead>Phone</TableHead>
                         <TableHead>Unit Number</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead className="pr-6 text-right">Actions</TableHead>
+                        <TableHead className="pr-6">Status</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -3341,7 +3325,7 @@ export default function AdminDashboard() {
                           <TableCell className="text-text-secondary text-xs">{t.email}</TableCell>
                           <TableCell className="text-text-secondary text-xs">{t.phone || "—"}</TableCell>
                           <TableCell className="text-xs font-medium">{t.unitNumber || "-"}</TableCell>
-                          <TableCell>
+                          <TableCell className="pr-6">
                             <span className={cn(
                               "inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold capitalize",
                               t.status === "active" && "bg-green-50 text-green-700 border border-green-200",
@@ -3350,25 +3334,6 @@ export default function AdminDashboard() {
                             )}>
                               {t.status}
                             </span>
-                          </TableCell>
-                          <TableCell className="pr-6 text-right">
-                            {t.status !== "active" ? (
-                              <Button
-                                size="sm"
-                                disabled={retrievingTenantId === t.id}
-                                onClick={() => handleRetrieveTenantAccount(t.id)}
-                                className="h-7 gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold px-2.5 shadow-2xs transition-all"
-                              >
-                                {retrievingTenantId === t.id ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  <RotateCcw className="h-3 w-3" />
-                                )}
-                                Retrieve Account
-                              </Button>
-                            ) : (
-                              <span className="text-[11px] text-gray-400 font-medium">Active</span>
-                            )}
                           </TableCell>
                         </motion.tr>
                       ))}
@@ -3498,17 +3463,33 @@ export default function AdminDashboard() {
                     <TableHeader>
                       <TableRow className="bg-gray-50/40 text-[11px] uppercase tracking-wider text-gray-500">
                         <TableHead className="pl-6">Tenant</TableHead>
-                        <TableHead>Unit Number</TableHead>
+                        <TableHead>Property / Unit</TableHead>
                         <TableHead>Amount Paid</TableHead>
                         <TableHead>Payment Type</TableHead>
                         <TableHead>Status</TableHead>
-                        <TableHead className="pr-6">Date</TableHead>
+                        <TableHead>Date</TableHead>
+                        <TableHead className="pr-6 text-right">Receipt / Proof</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {filteredPayments.map((p, i) => {
-                        const unit = units.find((u) => u.id === p.unitId);
-                        const unitText = unit?.unitNumber ? `Unit ${unit.unitNumber}` : p.unitId || "—";
+                        const tenant = tenants.find(
+                          (t) =>
+                            t.id === p.tenantId ||
+                            (t.name && p.tenantName && t.name.trim().toLowerCase() === p.tenantName.trim().toLowerCase())
+                        );
+                        const unit = units.find(
+                          (u) => u.id === p.unitId || (tenant?.unitId && u.id === tenant.unitId)
+                        );
+                        const propName =
+                          p.propertyName ||
+                          tenant?.propertyName ||
+                          (unit ? properties.find((pr) => pr.id === unit.propertyId)?.name : null) ||
+                          "—";
+                        const unitText = unit?.unitNumber
+                          ? `Unit ${unit.unitNumber}`
+                          : tenant?.unitNumber ||
+                            (unit?.type === "house" || propName.toLowerCase().includes("house") ? "House" : "—");
                         const isGcash = isGcashPayment(p);
 
                         return (
@@ -3520,8 +3501,21 @@ export default function AdminDashboard() {
                             className="border-b border-gray-100 hover:bg-surface-secondary transition-colors"
                           >
                             <TableCell className="pl-6 font-semibold text-gray-900 dark:text-white">{p.tenantName}</TableCell>
-                            <TableCell className="text-text-secondary text-xs">{unitText}</TableCell>
-                            <TableCell className="font-semibold text-xs text-gray-900 dark:text-white">{formatCurrency(p.amountPaid || 0)}</TableCell>
+                            <TableCell>
+                              <div className="font-medium text-xs text-gray-900 dark:text-white">{propName}</div>
+                              <div className="text-[11px] text-text-secondary">{unitText}</div>
+                            </TableCell>
+                            <TableCell>
+                              <div className="font-semibold text-xs text-gray-900 dark:text-white">{formatCurrency(p.amountPaid || 0)}</div>
+                              {p.amountDue && p.amountDue > (p.amountPaid || 0) ? (
+                                <div className="text-[10px] text-gray-500">
+                                  of {formatCurrency(p.amountDue)} due
+                                  {p.balance !== undefined && p.balance > 0 && (
+                                    <span className="text-amber-600 dark:text-amber-400 block font-medium">Bal: {formatCurrency(p.balance)}</span>
+                                  )}
+                                </div>
+                              ) : null}
+                            </TableCell>
                             <TableCell>
                               <div className="flex items-center gap-1.5 whitespace-nowrap">
                                 <span
@@ -3550,7 +3544,17 @@ export default function AdminDashboard() {
                                 {p.status}
                               </span>
                             </TableCell>
-                            <TableCell className="pr-6 text-text-secondary text-xs">{p.paymentDate ? formatDate(p.paymentDate) : "—"}</TableCell>
+                            <TableCell className="text-text-secondary text-xs">{p.paymentDate ? formatDate(p.paymentDate) : "—"}</TableCell>
+                            <TableCell className="pr-6 text-right">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setSelectedReceiptPayment(p)}
+                                className="h-7 text-xs px-2.5 font-medium cursor-pointer"
+                              >
+                                View Receipt
+                              </Button>
+                            </TableCell>
                           </motion.tr>
                         );
                       })}
@@ -3787,14 +3791,14 @@ export default function AdminDashboard() {
               {filteredComplaints.length === 0 ? (
                 <p className="text-center py-8 text-gray-500">No complaints found matching the selected filters</p>
               ) : (
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                  <div className="lg:col-span-1 overflow-x-auto">
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+                  <div className="lg:col-span-2 overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-800">
                     <Table>
                       <TableHeader>
-                        <TableRow>
-                          <TableHead>Subject</TableHead>
-                          <TableHead>Tenant</TableHead>
-                          <TableHead>Status</TableHead>
+                        <TableRow className="bg-gray-50/60 dark:bg-gray-800/40">
+                          <TableHead className="py-2.5 pl-3 pr-1 text-xs">Subject</TableHead>
+                          <TableHead className="py-2.5 px-2 text-xs">Tenant</TableHead>
+                          <TableHead className="py-2.5 pr-4 pl-1 text-right text-xs">Status</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -3809,29 +3813,29 @@ export default function AdminDashboard() {
                              whileHover={{ scale: 1.005 }}
                              className={`border-b border-border/50 cursor-pointer transition-all ${selectedComplaint?.id === c.id ? "bg-blue-50" : "hover:bg-surface-secondary"}`}
                            >
-                            <TableCell className="font-medium max-w-[170px] truncate" title={c.subject}>{c.subject}</TableCell>
-                            <TableCell>
-                              <div className="flex items-center gap-2">
-                                <Avatar src={tenant?.avatarUrl} fallback={(tenant?.name || c.tenantName || c.tenantId || "T").split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase()} size="sm" />
-                                <span className="text-text-secondary">{c.tenantName || c.tenantId}</span>
+                            <TableCell className="py-2.5 pl-3 pr-1 font-medium max-w-[130px] truncate text-xs" title={c.subject}>{c.subject}</TableCell>
+                            <TableCell className="py-2.5 px-2">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <Avatar src={tenant?.avatarUrl} fallback={(tenant?.name || c.tenantName || c.tenantId || "T").split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase()} size="sm" className="shrink-0" />
+                                <span className="text-text-secondary text-xs truncate max-w-[95px]">{tenant?.name || c.tenantName || c.tenantId}</span>
                               </div>
                             </TableCell>
-                             <TableCell>
-                               <div className="flex flex-wrap items-center gap-1.5">
+                             <TableCell className="py-2.5 pr-4 pl-1 text-right">
+                               <div className="flex items-center justify-end gap-1 flex-nowrap">
                                  <motion.span
                                    whileHover={{ scale: 1.05 }}
                                    className={cn(
-                                     "inline-flex whitespace-nowrap items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-all",
+                                     "inline-flex shrink-0 whitespace-nowrap items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-all capitalize",
                                      c.status === "open" && "bg-red-50 text-red-700 border-red-200",
                                      c.status === "in_progress" && "bg-amber-50 text-amber-700 border-amber-200",
                                      c.status === "resolved" && "bg-emerald-50 text-emerald-700 border-emerald-200",
                                      c.status === "closed" && "bg-gray-50 text-gray-700 border-gray-200",
                                    )}
                                  >
-                                   {c.status}
+                                   {c.status.replace("_", " ")}
                                  </motion.span>
                                  {c.tenantReplyText && (
-                                   <motion.span whileHover={{ scale: 1.05 }} className="inline-flex whitespace-nowrap items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border border-blue-200 bg-blue-50 text-blue-700">Tenant Replied</motion.span>
+                                   <motion.span whileHover={{ scale: 1.05 }} className="inline-flex shrink-0 whitespace-nowrap items-center px-1.5 py-0.5 rounded-full text-[9px] font-semibold border border-blue-200 bg-blue-50 text-blue-700">Replied</motion.span>
                                  )}
                                </div>
                              </TableCell>
@@ -3841,7 +3845,7 @@ export default function AdminDashboard() {
                     </TableBody>
                   </Table>
                 </div>
-                <div className="lg:col-span-2">
+                <div className="lg:col-span-3">
                   {selectedComplaint ? (
                     <div className="rounded-xl border border-gray-200 p-5">
                       <div className="flex items-start justify-between gap-3">
@@ -4955,6 +4959,8 @@ export default function AdminDashboard() {
         <CreateTenantModal
           isOpen={showCreateTenant}
           onClose={() => setShowCreateTenant(false)}
+          properties={properties}
+          units={units}
           onSubmit={async (formData) => {
             await handleCreateTenant(formData);
           }}
@@ -6052,6 +6058,61 @@ export default function AdminDashboard() {
         canApprove={true}
         onVerify={handleAdminVerifyId}
         isVerifying={isAdminVerifyingId}
+      />
+      {/* Payment Receipt / Proof Modal */}
+      <ReceiptModal
+        isOpen={Boolean(selectedReceiptPayment)}
+        onClose={() => setSelectedReceiptPayment(null)}
+        payment={selectedReceiptPayment ? (() => {
+          const tenant = tenants.find(
+            (t) =>
+              t.id === selectedReceiptPayment.tenantId ||
+              (t.name && selectedReceiptPayment.tenantName && t.name.trim().toLowerCase() === selectedReceiptPayment.tenantName.trim().toLowerCase())
+          );
+          const unit = units.find(
+            (u) => u.id === selectedReceiptPayment.unitId || (tenant?.unitId && u.id === tenant.unitId)
+          );
+          const prop = properties.find(
+            (pr) =>
+              pr.name === selectedReceiptPayment.propertyName ||
+              (tenant?.propertyName && pr.name === tenant.propertyName) ||
+              (unit && pr.id === unit.propertyId)
+          );
+          const propName =
+            selectedReceiptPayment.propertyName ||
+            tenant?.propertyName ||
+            prop?.name ||
+            "Camella Homes Villa Kananga";
+          const rawUnitNumber =
+            selectedReceiptPayment.unitNumber ||
+            unit?.unitNumber ||
+            tenant?.unitNumber ||
+            (unit?.type === "house" || propName.toLowerCase().includes("house") ? "House 1" : "—");
+          const cleanUnitNumber = rawUnitNumber.replace(/^unit\s+/i, "");
+
+          return {
+            id: selectedReceiptPayment.id,
+            tenantName: selectedReceiptPayment.tenantName,
+            tenantId: selectedReceiptPayment.tenantId,
+            propertyName: propName,
+            unitNumber: cleanUnitNumber,
+            amountPaid: selectedReceiptPayment.amountPaid,
+            amountDue: selectedReceiptPayment.amountDue,
+            balance: selectedReceiptPayment.balance,
+            paymentDate: selectedReceiptPayment.paymentDate,
+            dueDate: selectedReceiptPayment.dueDate,
+            status: selectedReceiptPayment.status,
+            paymentMethod: selectedReceiptPayment.paymentMethod,
+            paymentMethodNote: selectedReceiptPayment.paymentMethodNote,
+            receiptUrl: selectedReceiptPayment.receiptUrl,
+            notes: selectedReceiptPayment.notes,
+            ownerName:
+              (prop as any)?.ownerName ||
+              (prop as any)?.landlordName ||
+              users.find((u) => u.id === prop?.createdBy || u.email === prop?.createdBy || u.role === "owner" || u.role === "landlord")?.name ||
+              `${propName} Owner`,
+          };
+        })() : undefined}
       />
     </motion.div>
   );

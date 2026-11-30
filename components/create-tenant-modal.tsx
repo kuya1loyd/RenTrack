@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, UserPlus, Eye, EyeOff, Mail, Phone, MapPin, Lock, CheckCircle2, AlertCircle, User } from "lucide-react";
+import { X, UserPlus, Eye, EyeOff, Mail, Phone, MapPin, Lock, CheckCircle2, AlertCircle, User, Home, Building2, CreditCard } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
@@ -15,12 +15,29 @@ interface CreateTenantModalProps {
     phone: string;
     address: string;
     password: string;
+    propertyId?: string;
+    propertyName?: string;
+    unitId?: string;
+    unitNumber?: string;
+    rentAmount?: number;
   }) => Promise<void>;
   submitting: boolean;
+  properties?: Array<{ id: string; name: string; location?: string }>;
+  units?: Array<{ id: string; propertyId?: string; unitNumber: string; rentAmount?: number; status?: string; tenantId?: string | null; name?: string; address?: string; city?: string }>;
 }
 
-export default function CreateTenantModal({ isOpen, onClose, onSubmit, submitting }: CreateTenantModalProps) {
+export default function CreateTenantModal({
+  isOpen,
+  onClose,
+  onSubmit,
+  submitting,
+  properties = [],
+  units = [],
+}: CreateTenantModalProps) {
   const [showPassword, setShowPassword] = useState(false);
+  const [selectedPropertyId, setSelectedPropertyId] = useState("");
+  const [selectedUnitId, setSelectedUnitId] = useState("");
+  const [customRentAmount, setCustomRentAmount] = useState("");
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -29,10 +46,53 @@ export default function CreateTenantModal({ isOpen, onClose, onSubmit, submittin
     password: "",
   });
 
+  // Combine registered properties with any buildings/properties represented in units
+  const combinedProperties = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; location?: string }>();
+    for (const p of properties) {
+      if (p.id) map.set(p.id, { id: p.id, name: p.name, location: p.location });
+    }
+    for (const u of units) {
+      const bName = u.name || (u as any).propertyName;
+      if (bName && !Array.from(map.values()).some((p) => p.name.toLowerCase() === bName.toLowerCase())) {
+        const fakeId = u.propertyId || `prop_${bName.toLowerCase().replace(/\s+/g, "_")}`;
+        map.set(fakeId, { id: fakeId, name: bName, location: (u as any).address || (u as any).city || "" });
+      }
+    }
+    return Array.from(map.values());
+  }, [properties, units]);
+
+  const selectedProperty = combinedProperties.find((p) => p.id === selectedPropertyId);
+
+  const availableUnits = useMemo(() => {
+    if (!selectedPropertyId) return [];
+    return (units || []).filter((u) => {
+      const matchesId = u.propertyId && u.propertyId === selectedPropertyId;
+      const bName = u.name || (u as any).propertyName;
+      const matchesName = selectedProperty?.name && bName && bName.toLowerCase() === selectedProperty.name.toLowerCase();
+      const isVacant = u.status === "vacant" || !u.tenantId;
+      return (matchesId || matchesName) && isVacant;
+    });
+  }, [units, selectedPropertyId, selectedProperty]);
+
+  const selectedUnit = units.find((u) => u.id === selectedUnitId);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await onSubmit(form);
+    const effectivePropName = selectedProperty?.name || (selectedUnit as any)?.name || (selectedUnit as any)?.propertyName;
+    const effectivePropId = (selectedPropertyId && !selectedPropertyId.startsWith("prop_")) ? selectedPropertyId : selectedUnit?.propertyId;
+    await onSubmit({
+      ...form,
+      propertyId: effectivePropId || undefined,
+      propertyName: effectivePropName || undefined,
+      unitId: selectedUnitId || undefined,
+      unitNumber: selectedUnit?.unitNumber || undefined,
+      rentAmount: customRentAmount ? Number(customRentAmount) : selectedUnit?.rentAmount ? Number(selectedUnit.rentAmount) : undefined,
+    });
     setForm({ name: "", email: "", phone: "", address: "", password: "" });
+    setSelectedPropertyId("");
+    setSelectedUnitId("");
+    setCustomRentAmount("");
     setShowPassword(false);
   };
 
@@ -142,6 +202,96 @@ export default function CreateTenantModal({ isOpen, onClose, onSubmit, submittin
                         className="h-10 rounded-xl border-gray-200 bg-white focus:border-blue-500 focus:ring-blue-500/20"
                       />
                     </div>
+                  </div>
+                </div>
+
+                {/* Property & Unit Assignment Section */}
+                <div className="rounded-2xl border border-gray-100 bg-gray-50/50 p-5">
+                  <div className="flex items-center gap-2 mb-4">
+                    <div className="rounded-lg bg-emerald-100 p-1.5">
+                      <Home className="h-4 w-4 text-emerald-600" />
+                    </div>
+                    <div className="flex-1">
+                      <h4 className="text-sm font-semibold text-gray-900">Rental Assignment</h4>
+                      <p className="text-[11px] text-gray-500">Assign this tenant to a property and vacant unit</p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    {/* Property Name Dropdown */}
+                    <div className="col-span-2 sm:col-span-1">
+                      <label className="flex items-center gap-1.5 text-xs font-medium text-gray-700 mb-1.5">
+                        <Building2 className="h-3 w-3 text-gray-400" />
+                        Property Name
+                      </label>
+                      <select
+                        value={selectedPropertyId}
+                        onChange={(e) => {
+                          const pId = e.target.value;
+                          setSelectedPropertyId(pId);
+                          setSelectedUnitId("");
+                          setCustomRentAmount("");
+                        }}
+                        className="h-10 w-full rounded-xl border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
+                      >
+                        <option value="">-- Select Property --</option>
+                        {combinedProperties.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} {p.location ? `(${p.location})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Unit Number Dropdown */}
+                    <div className="col-span-2 sm:col-span-1">
+                      <label className="flex items-center gap-1.5 text-xs font-medium text-gray-700 mb-1.5">
+                        <Home className="h-3 w-3 text-gray-400" />
+                        Unit Number
+                      </label>
+                      <select
+                        value={selectedUnitId}
+                        disabled={!selectedPropertyId}
+                        onChange={(e) => {
+                          const uId = e.target.value;
+                          setSelectedUnitId(uId);
+                          const matchedUnit = units.find((u) => u.id === uId);
+                          if (matchedUnit?.rentAmount) {
+                            setCustomRentAmount(String(matchedUnit.rentAmount));
+                          }
+                        }}
+                        className="h-10 w-full rounded-xl border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:bg-gray-100 disabled:text-gray-400"
+                      >
+                        <option value="">
+                          {!selectedPropertyId
+                            ? "-- Select Property First --"
+                            : availableUnits.length === 0
+                            ? "No vacant units in this property"
+                            : "-- Select Available Unit --"}
+                        </option>
+                        {availableUnits.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            Unit {u.unitNumber} {u.rentAmount ? `(₱${Number(u.rentAmount).toLocaleString()}/mo)` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Monthly Rent */}
+                    {selectedUnitId && (
+                      <div className="col-span-2">
+                        <label className="flex items-center gap-1.5 text-xs font-medium text-gray-700 mb-1.5">
+                          <CreditCard className="h-3 w-3 text-gray-400" />
+                          Monthly Rent Amount (₱)
+                        </label>
+                        <Input
+                          type="number"
+                          value={customRentAmount}
+                          onChange={(e) => setCustomRentAmount(e.target.value)}
+                          placeholder="25000"
+                          className="h-10 rounded-xl border-gray-200 bg-white focus:border-blue-500 focus:ring-blue-500/20"
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
 

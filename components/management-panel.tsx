@@ -43,31 +43,78 @@ export function ManagementBanner({
   );
 }
 
-export function UnitMetrics({ total, available, occupied, maintenance }: { total: number; available: number; occupied: number; maintenance: number }) {
+export function UnitMetrics({
+  total,
+  available,
+  occupied,
+  maintenance,
+  revenue,
+}: {
+  total: number;
+  available: number;
+  occupied: number;
+  maintenance: number;
+  revenue?: string;
+}) {
   return <ManagementMetrics metrics={[
     { label: "Total Units", value: total, note: "Across all properties", icon: Building2, tone: "blue" },
     { label: "Available Units", value: available, note: `${total ? Math.round(available / total * 100) : 0}% of total`, icon: CheckCircle2, tone: "green" },
     { label: "Occupied Units", value: occupied, note: `${total ? Math.round(occupied / total * 100) : 0}% of total`, icon: Users, tone: "blue" },
     { label: "Under Maintenance", value: maintenance, note: `${total ? Math.round(maintenance / total * 100) : 0}% of total`, icon: Wrench, tone: "amber" },
+    ...(revenue !== undefined ? [{ label: "Monthly Revenue", value: revenue, note: "Combined units revenue", icon: Wallet, tone: "cyan" }] : []),
   ]} />;
 }
 
-export function PropertyMetrics({ total, active, inactive, revenue }: { total: number; active: number; inactive: number; revenue: string }) {
+export function PropertyMetrics({
+  total,
+  active,
+  inactive,
+  maintenance,
+  revenue,
+}: {
+  total: number;
+  active: number;
+  inactive: number;
+  maintenance?: number;
+  revenue: string;
+}) {
   return <ManagementMetrics metrics={[
     { label: "Total Properties", value: total, note: "Registered in portfolio", icon: Building2, tone: "blue" },
     { label: "Active Properties", value: active, note: `${total ? Math.round(active / total * 100) : 0}% active`, icon: CheckCircle2, tone: "green" },
     { label: "Inactive Properties", value: inactive, note: `${total ? Math.round(inactive / total * 100) : 0}% inactive`, icon: Home, tone: "amber" },
+    ...(maintenance !== undefined ? [{ label: "Under Maintenance", value: maintenance, note: `${total ? Math.round(maintenance / total * 100) : 0}% in repair`, icon: Wrench, tone: "amber" }] : []),
     { label: "Monthly Revenue", value: revenue, note: "Combined monthly revenue", icon: Wallet, tone: "cyan" },
   ]} />;
 }
 
-export function FinancialMetrics({ collected, pending, outstanding, transactions, pendingCount, openCount }: { collected: string; pending: string; outstanding: string; transactions: number; pendingCount: number; openCount: number }) {
-  return <ManagementMetrics metrics={[
+export function FinancialMetrics({
+  collected,
+  pending,
+  outstanding,
+  transactions,
+  pendingCount,
+  openCount,
+  monthlyRevenue,
+  receivables,
+}: {
+  collected: string;
+  pending: string;
+  outstanding: string;
+  transactions: number;
+  pendingCount: number;
+  openCount: number;
+  monthlyRevenue?: string;
+  receivables?: string;
+}) {
+  const metricItems = [
     { label: "Total Collected", value: collected, note: "Verified paid transactions", icon: Wallet, tone: "green" },
+    ...(monthlyRevenue !== undefined ? [{ label: "Monthly Revenue", value: monthlyRevenue, note: "Active monthly rental income", icon: Building2, tone: "cyan" }] : []),
+    ...(receivables !== undefined ? [{ label: "Total Receivables", value: receivables, note: "Outstanding & pending collections", icon: CreditCard, tone: "purple" }] : []),
     { label: "Pending Verification", value: pending, note: `${pendingCount} pending transaction${pendingCount === 1 ? "" : "s"}`, icon: Clock, tone: "blue" },
-    { label: "Outstanding Balance", value: outstanding, note: `${openCount} open transaction${openCount === 1 ? "" : "s"}`, icon: CreditCard, tone: "purple" },
+    { label: "Outstanding Balance", value: outstanding, note: `${openCount} open transaction${openCount === 1 ? "" : "s"}`, icon: CreditCard, tone: "amber" },
     { label: "Total Transactions", value: transactions, note: "Matching your filters", icon: ClipboardList, tone: "cyan" },
-  ]} />;
+  ];
+  return <ManagementMetrics metrics={metricItems} />;
 }
 
 function ManagementMetrics({ metrics }: { metrics: { label: string; value: string | number; note: string; icon: typeof Home; tone: string }[] }) {

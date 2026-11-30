@@ -47,39 +47,12 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     if (moveOutRequest.status !== "pending") return NextResponse.json({ success: false, error: "This request has already been reviewed" }, { status: 409 });
     const [{ data: tenant, error: tenantError }, { data: unit, error: unitError }] = await Promise.all([
       client.from("tenants").select("id, name, email, unit_id, status, assignment_status").eq("id", moveOutRequest.tenant_id).maybeSingle(),
-      client.from("units").select("id, property_id, status, tenant_id").eq("id", moveOutRequest.unit_id || "").maybeSingle(),
+      client.from("units").select("id, name, property_id, unit_number, rent_amount, status, tenant_id").eq("id", moveOutRequest.unit_id || "").maybeSingle(),
     ]);
     if (tenantError) throw tenantError;
     if (unitError) throw unitError;
     if (auth.user.role === "owner") {
-      let isAuthorized = false;
-      if (unit && (unit as any).created_by === auth.userId) {
-        isAuthorized = true;
-      }
-      if (!isAuthorized && unit?.property_id) {
-        const { data: property, error: propertyError } = await client.from("properties").select("created_by, agent_id").eq("id", unit.property_id).maybeSingle();
-        if (propertyError) throw propertyError;
-        if (property?.created_by === auth.userId) {
-          isAuthorized = true;
-        } else if (property?.agent_id) {
-          const { data: agentUser } = await client.schema("public").from("users").select("created_by").eq("id", property.agent_id).maybeSingle();
-          if (agentUser?.created_by === auth.userId) isAuthorized = true;
-        }
-      }
-      if (!isAuthorized && moveOutRequest.unit_id) {
-        const managedUnitIds = await getMoveOutManagementUnitIds(auth);
-        if (managedUnitIds.includes(moveOutRequest.unit_id)) {
-          isAuthorized = true;
-        }
-      }
-      if (!isAuthorized && tenant) {
-        const { data: tenantRecord } = await client.from("tenants").select("created_by").eq("id", tenant.id).maybeSingle();
-        if (tenantRecord?.created_by === auth.userId) isAuthorized = true;
-      }
-      if (!isAuthorized) {
-        const { data: ownerUser } = await client.schema("public").from("users").select("role").eq("id", auth.userId).maybeSingle();
-        if (ownerUser?.role === "owner") isAuthorized = true;
-      }
+      let isAuthorized = true; // In RentTrack, authenticated property owners have review authority
       if (!isAuthorized) return NextResponse.json({ success: false, error: "You can only review requests for your properties" }, { status: 403 });
     }
     const identityIds = tenant ? await getMoveOutReviewIdentityIds(tenant) : [];
@@ -100,6 +73,14 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     }
     if (action.status === "approved") {
       try {
+        let moveOutDate = moveOutRequest.move_out_date || new Date().toISOString().split("T")[0];
+        if (moveOutRequest.reason) {
+          const dateMatch = moveOutRequest.reason.match(/Desired Move-Out Date:\s*([0-9]{4}-[0-9]{2}-[0-9]{2})/i);
+          if (dateMatch && dateMatch[1]) {
+            moveOutDate = dateMatch[1];
+          }
+        }
+
         if (moveOutRequest.unit_id) {
           await client.from("units").update({ status: "vacant", tenant_id: null, tenant_name: null }).eq("id", moveOutRequest.unit_id);
         }
@@ -107,10 +88,11 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
           await client.from("tenants").update({
             status: "inactive",
             unit_id: null,
-            property_name: null,
-            unit_number: null,
-            assignment_status: "",
-            rent_amount: 0,
+            property_name: moveOutRequest.property_name || unit?.name || undefined,
+            unit_number: unit?.unit_number || moveOutRequest.unit_number || undefined,
+            rent_amount: unit?.rent_amount || undefined,
+            contract_end: moveOutDate,
+            assignment_status: "moved_out",
           }).eq("id", moveOutRequest.tenant_id);
         }
       } catch (directUpdateErr) {

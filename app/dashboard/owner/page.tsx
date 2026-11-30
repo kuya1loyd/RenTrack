@@ -48,7 +48,7 @@ import ContractsPanel from "@/components/contracts-panel";
 import { ManagementBanner, UnitMetrics, UnitStatus, FinancialMetrics, PaymentStatus, ManagementPagination } from "@/components/management-panel";
 import management from "@/components/management-panel.module.css";
 
-function PropertyMetrics({ total, active, inactive, revenue }: { total: number; active: number; inactive: number; revenue: string }) {
+function PropertyMetrics({ total, active, inactive, maintenance, revenue }: { total: number; active: number; inactive: number; maintenance?: number; revenue: string }) {
   return (
     <section className={management.metrics} aria-label="Portfolio metrics">
       <article className={management.metric}>
@@ -63,6 +63,12 @@ function PropertyMetrics({ total, active, inactive, revenue }: { total: number; 
         <span className={`${management.metricIcon} ${management.amber}`}><Home aria-hidden="true" /></span>
         <div className={management.metricCopy}><p>Inactive Properties</p><strong>{inactive}</strong><small>{total ? Math.round((inactive / total) * 100) : 0}% inactive</small></div>
       </article>
+      {maintenance !== undefined && (
+        <article className={management.metric}>
+          <span className={`${management.metricIcon} ${management.amber}`}><Wrench aria-hidden="true" /></span>
+          <div className={management.metricCopy}><p>Under Maintenance</p><strong>{maintenance}</strong><small>{total ? Math.round((maintenance / total) * 100) : 0}% in repair</small></div>
+        </article>
+      )}
       <article className={management.metric}>
         <span className={`${management.metricIcon} ${management.cyan}`}><Wallet aria-hidden="true" /></span>
         <div className={management.metricCopy}><p>Monthly Revenue</p><strong>{revenue}</strong><small>Combined monthly revenue</small></div>
@@ -239,14 +245,19 @@ export default function OwnerDashboard() {
   const [tenantSearch, setTenantSearch] = useState("");
   const [viewingTenant, setViewingTenant] = useState<TenantRecord | null>(null);
   const [updatingMoveOutId, setUpdatingMoveOutId] = useState<string | null>(null);
+  const [updatingMoveOutAction, setUpdatingMoveOutAction] = useState<"approved" | "rejected" | null>(null);
   const [financialView, setFinancialView] = useState<"payments" | "approvals" | "reports">("payments");
   const [financialStatusFilter, setFinancialStatusFilter] = useState("all");
   const [financialSearch, setFinancialSearch] = useState("");
   const [financialDateRange, setFinancialDateRange] = useState("all");
+  const [financialPaymentTypeFilter, setFinancialPaymentTypeFilter] = useState<"all" | "regular" | "advance">("all");
+  const [paymentsTimeFilter, setPaymentsTimeFilter] = useState<"all" | "monthly" | "quarterly" | "yearly">("all");
   const [financialMethodFilter, setFinancialMethodFilter] = useState("all");
   const [financialUnitFilter, setFinancialUnitFilter] = useState("all");
   const [financialSort, setFinancialSort] = useState("date-desc");
   const [financialPage, setFinancialPage] = useState(1);
+  const [condoFinancialPage, setCondoFinancialPage] = useState(1);
+  const [housingFinancialPage, setHousingFinancialPage] = useState(1);
 
   useEffect(() => {
     const handleTabSwitch = (e?: Event) => {
@@ -404,6 +415,11 @@ export default function OwnerDashboard() {
     phone: string;
     address: string;
     password: string;
+    propertyId?: string;
+    propertyName?: string;
+    unitId?: string;
+    unitNumber?: string;
+    rentAmount?: number;
   }) => {
     if (!formData.name || !formData.email || !formData.password) {
       toast.error("Name, email, and password are required");
@@ -419,15 +435,31 @@ export default function OwnerDashboard() {
       });
       const data = await safeParseJson(res);
       if (data.success) {
-        const tenantResponse = await fetch("/api/data/tenants", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ id: data.user?.id, name: formData.name, email: formData.email, phone: formData.phone, address: formData.address }) });
+        const tenantPayload: Record<string, any> = {
+          id: data.user?.id,
+          name: formData.name,
+          email: formData.email,
+          phone: formData.phone,
+          address: formData.address,
+        };
+        if (formData.unitId) {
+          tenantPayload.unitId = formData.unitId;
+          tenantPayload.unitNumber = formData.unitNumber;
+          tenantPayload.propertyName = formData.propertyName;
+          tenantPayload.rentAmount = formData.rentAmount;
+        }
+        const tenantResponse = await fetch("/api/data/tenants", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify(tenantPayload),
+        });
         const tenantResult = await safeParseJson(tenantResponse);
         if (!tenantResult.success) throw new Error(tenantResult.error || "Unable to create tenant record");
         if (data.emailSent) {
-          toast.success(`Tenant account created. Login details were emailed to ${formData.email}.`);
+          toast.success(`Tenant account created and assigned. Login details were emailed to ${formData.email}.`);
         } else {
-          toast.error(data.emailStatus === "not_configured"
-            ? "Tenant account created, but no login email was sent because SMTP is not configured. Set SMTP_HOST, SMTP_PORT, SMTP_USER, and SMTP_PASS."
-            : "Tenant account created, but the login email could not be delivered. Check SMTP settings and server logs.");
+          toast.success("Tenant account created and assigned successfully.");
         }
         setShowCreateTenantModal(false);
         loadData();
@@ -438,19 +470,6 @@ export default function OwnerDashboard() {
       toast.error("Failed to create tenant account");
     } finally {
       setCreateTenantSubmitting(false);
-    }
-  };
-
-  const handleBlockTenant = async (tenantId: string, currentStatus: string) => {
-    const newStatus = currentStatus === "active" ? "inactive" : "active";
-    try {
-      const updated = await updateTenantStatus(tenantId, newStatus);
-      if (updated) {
-        setTenants(tenants.map(t => t.id === tenantId ? { ...t, status: newStatus } : t));
-        toast.success(newStatus === "inactive" ? "Tenant account blocked" : "Tenant account unblocked");
-      }
-    } catch {
-      toast.error("Failed to update tenant status");
     }
   };
 
@@ -721,11 +740,14 @@ export default function OwnerDashboard() {
         imageUrl: editPropertyForm.imageUrl || undefined,
         imageUrls: editPropertyForm.imageUrls,
         agentId: editPropertyForm.agentId || "",
+        units: units.filter((u) => u.propertyId === editingProperty.id).length,
       });
       if (!updatedProperty) throw new Error("Failed to update property");
+      const currentUnitsCount = units.filter((u) => u.propertyId === editingProperty.id).length;
       setProperties(properties.map(p => p.id === editingProperty.id ? {
         ...p,
         ...editPropertyForm,
+        units: currentUnitsCount,
         condition: finalCondition,
         maintenanceReason: isMaint ? editPropertyMaintenanceReason : undefined,
         monthlyRevenue: editPropertyForm.monthlyRevenue ? Number(editPropertyForm.monthlyRevenue) : 0,
@@ -765,6 +787,38 @@ export default function OwnerDashboard() {
       setProperties((current) => current.map((property) => property.id === editingProperty.id ? { ...property, units: nextCount } : property));
       setEditingProperty((current) => current ? { ...current, units: nextCount } : current);
       toast.success(delta > 0 ? "New vacant unit added" : "Vacant unit removed");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to update unit count");
+    }
+  };
+
+  const handleDirectChangePropertyUnitCount = async (property: Property, delta: 1 | -1) => {
+    const propertyUnits = units.filter((unit) => unit.propertyId === property.id);
+    try {
+      if (delta > 0) {
+        const nextNumber = `Unit ${propertyUnits.length + 1}`;
+        const unit = await addUnit({
+          propertyId: property.id,
+          unitNumber: nextNumber,
+          address: property.location || "",
+          status: "vacant",
+          rentAmount: 0,
+        });
+        setUnits((current) => [...current, unit]);
+      } else {
+        const removable = [...propertyUnits].reverse().find((unit) => unit.status === "vacant" && !unit.tenantId);
+        if (!removable) {
+          toast.error("No vacant unit can be removed. Occupied units are protected.");
+          return;
+        }
+        const removed = await deleteUnit(removable.id);
+        if (!removed) throw new Error("Unit deletion failed");
+        setUnits((current) => current.filter((unit) => unit.id !== removable.id));
+      }
+      const nextCount = propertyUnits.length + delta;
+      await updateProperty(property.id, { units: nextCount });
+      setProperties((current) => current.map((p) => p.id === property.id ? { ...p, units: nextCount } : p));
+      toast.success(delta > 0 ? `New vacant unit added to ${property.name}` : `Vacant unit removed from ${property.name}`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to update unit count");
     }
@@ -896,7 +950,13 @@ export default function OwnerDashboard() {
     }
   }, [isLoading, isAuthenticated]);
 
-  const condoUnits = units.filter((u) => !["house", "villa", "residential"].includes((u.type || "").toLowerCase()));
+  const condoUnits = units.filter((u) => {
+    const prop = properties.find((p) => p.id === u.propertyId);
+    const isHouse =
+      ["house", "villa", "residential"].includes((u.type || "").toLowerCase()) ||
+      ["house", "villa", "residential"].includes((prop?.type || "").toLowerCase());
+    return !isHouse;
+  });
   const availableUnits = condoUnits.filter((u) => u.status === "vacant");
   const occupiedUnits = condoUnits.filter((u) => u.status === "occupied");
   const pendingAssignments = tenants
@@ -927,10 +987,7 @@ export default function OwnerDashboard() {
   const pendingPayments = payments.filter((p) => p.status === "pending");
   const overduePayments = payments.filter((p) => p.status === "overdue");
   const normalizedUnitSearch = unitSearch.trim().toLowerCase();
-  const filteredUnits = units.filter((unit) => {
-    // Only handle condominium units
-    const isHouse = ["house", "villa", "residential"].includes((unit.type || "").toLowerCase());
-    if (isHouse) return false;
+  const filteredUnits = condoUnits.filter((unit) => {
     const prop = properties.find((p) => p.id === unit.propertyId);
     const searchable = `${unit.name || ""} ${unit.unitNumber} ${unit.tenantName || ""} ${unit.address || ""} ${unit.city || ""} ${unit.province || ""} ${prop?.name || ""} ${prop?.location || ""} ${(unit as any).propertyName || prop?.name || ""}`.toLowerCase();
     const searchMatches = !normalizedUnitSearch || searchable.includes(normalizedUnitSearch);
@@ -940,8 +997,11 @@ export default function OwnerDashboard() {
     return searchMatches && statusMatches && reasonMatches;
   });
   const housingProperties = properties.filter((property) => {
-    const isCondoBuilding = String(property.type || "").toLowerCase() === "condominium" || String(property.type || "").toLowerCase() === "building";
-    return !isCondoBuilding;
+    const type = (property.type || "").toLowerCase();
+    if (propertyTypeFilter !== "all") {
+      return type === propertyTypeFilter.toLowerCase();
+    }
+    return !["condominium", "tower", "building"].includes(type);
   });
   const normalizedPropertySearch = propertySearch.trim().toLowerCase();
   const filteredProperties = housingProperties.filter((property) => {
@@ -1018,15 +1078,71 @@ export default function OwnerDashboard() {
     const date = new Date(payment.paymentDate);
     const today = new Date();
     const start = new Date(today);
-    if (financialDateRange === "30" || financialDateRange === "90") start.setDate(start.getDate() - Number(financialDateRange));
-    if (financialDateRange === "year") start.setMonth(0, 1);
+    if (financialDateRange === "30" || financialDateRange === "90") {
+      start.setDate(start.getDate() - Number(financialDateRange));
+    } else if (financialDateRange === "monthly") {
+      start.setDate(1);
+    } else if (financialDateRange === "quarterly") {
+      const qMonth = Math.floor(today.getMonth() / 3) * 3;
+      start.setMonth(qMonth, 1);
+    } else if (financialDateRange === "yearly" || financialDateRange === "year") {
+      start.setMonth(0, 1);
+    }
     start.setHours(0, 0, 0, 0);
-    const unit = units.find((item) => item.id === payment.unitId);
+
+    const isAdvance =
+      (payment.notes || "").toLowerCase().includes("advance") ||
+      (payment.paymentMethodNote || "").toLowerCase().includes("advance");
+    if (financialPaymentTypeFilter === "advance" && !isAdvance) return false;
+    if (financialPaymentTypeFilter === "regular" && isAdvance) return false;
+
+    const tenant = tenants.find(
+      (t) => (payment.tenantId && t.id === payment.tenantId) ||
+             (payment.tenantName && t.name.trim().toLowerCase() === payment.tenantName.trim().toLowerCase())
+    );
+    const tUnitNum = tenant?.unitNumber?.trim().toLowerCase();
+    const unit = units.find((item) => item.id === payment.unitId) ||
+                 (tenant?.unitId ? units.find((u) => u.id === tenant.unitId) : undefined) ||
+                 (tUnitNum ? units.find((u) => u.unitNumber && u.unitNumber.trim().toLowerCase() === tUnitNum) : undefined) ||
+                 (payment.propertyName ? units.find((u) => u.name && u.name.trim().toLowerCase() === payment.propertyName.trim().toLowerCase()) : undefined);
+
+    const effectiveUnitId = payment.unitId || unit?.id || tenant?.unitId || "";
+    const selectedFilterUnit = units.find((u) => u.id === financialUnitFilter);
+    const selectedFilterProp = selectedFilterUnit ? properties.find((p) => p.id === selectedFilterUnit.propertyId) : undefined;
+    const propMatchesFilter = Boolean(
+      selectedFilterProp && payment.propertyName &&
+      (payment.propertyName.trim().toLowerCase() === selectedFilterProp.name.trim().toLowerCase() ||
+       payment.propertyName.trim().toLowerCase() === selectedFilterUnit?.name?.trim().toLowerCase())
+    );
+
+    const cleanFilterUnitNum = (selectedFilterUnit?.unitNumber || "").replace(/^(unit|house)\s+/i, "").trim().toLowerCase();
+    const cleanPayUnitNum = (unit?.unitNumber || tenant?.unitNumber || "").replace(/^(unit|house)\s+/i, "").trim().toLowerCase();
+    const unitNumMatches = Boolean(
+      selectedFilterUnit && cleanFilterUnitNum && cleanPayUnitNum && cleanFilterUnitNum === cleanPayUnitNum &&
+      (!selectedFilterProp || !payment.propertyName || payment.propertyName.toLowerCase().includes(selectedFilterProp.name.toLowerCase()) || selectedFilterProp.name.toLowerCase().includes(payment.propertyName.toLowerCase()))
+    );
+
+    const tenantUnitMatches = Boolean(
+      selectedFilterUnit && tenant && (
+        tenant.unitId === financialUnitFilter ||
+        (selectedFilterUnit.tenantId && selectedFilterUnit.tenantId === tenant.id) ||
+        (selectedFilterUnit.tenantName && tenant.name && selectedFilterUnit.tenantName.trim().toLowerCase() === tenant.name.trim().toLowerCase())
+      )
+    );
+
+    const unitMatches = financialUnitFilter === "all" ||
+      effectiveUnitId === financialUnitFilter ||
+      payment.unitId === financialUnitFilter ||
+      (unit && (unit.id === financialUnitFilter || unit.propertyId === financialUnitFilter)) ||
+      tenantUnitMatches ||
+      unitNumMatches ||
+      propMatchesFilter;
+
     return (financialStatusFilter === "all" || payment.status === financialStatusFilter) &&
       (financialMethodFilter === "all" || payment.paymentMethod === financialMethodFilter) &&
-      (financialUnitFilter === "all" || payment.unitId === financialUnitFilter) &&
+      unitMatches &&
       (financialDateRange === "all" || (!Number.isNaN(date.getTime()) && date >= start && date <= today)) &&
-      `${payment.id} ${payment.tenantName} ${payment.propertyName} ${payment.unitId} ${unit?.unitNumber || ""} ${payment.status} ${payment.paymentMethod} ${payment.paymentDate} ${formatDate(payment.paymentDate)} ${payment.amountPaid} ${payment.amountDue} ${payment.balance}`.toLowerCase().includes(financialSearch.trim().toLowerCase());
+      `${payment.id} ${payment.tenantName} ${payment.propertyName || ""} ${payment.unitId || ""} ${unit?.unitNumber || ""} ${payment.status} ${payment.paymentMethod} ${payment.paymentDate} ${formatDate(payment.paymentDate)} ${payment.amountPaid} ${payment.amountDue} ${payment.balance}`.toLowerCase().includes(financialSearch.trim().toLowerCase());
   });
   const sortedFinancialPayments = [...filteredPayments].sort((a, b) => {
     if (financialSort === "amount-desc") return b.amountPaid - a.amountPaid;
@@ -1035,13 +1151,94 @@ export default function OwnerDashboard() {
     const comparison = a.paymentDate.localeCompare(b.paymentDate);
     return financialSort === "date-asc" ? comparison : -comparison;
   });
+
+  const collectedByTimeFilter = useMemo(() => {
+    const today = new Date();
+    const start = new Date(today);
+    if (paymentsTimeFilter === "monthly") {
+      start.setDate(1);
+    } else if (paymentsTimeFilter === "quarterly") {
+      const qMonth = Math.floor(today.getMonth() / 3) * 3;
+      start.setMonth(qMonth, 1);
+    } else if (paymentsTimeFilter === "yearly") {
+      start.setMonth(0, 1);
+    }
+    start.setHours(0, 0, 0, 0);
+
+    return payments
+      .filter((p) => {
+        if (p.status !== "paid") return false;
+        if (paymentsTimeFilter === "all") return true;
+        const d = new Date(p.paymentDate);
+        return !Number.isNaN(d.getTime()) && d >= start && d <= today;
+      })
+      .reduce((sum, p) => sum + p.amountPaid, 0);
+  }, [payments, paymentsTimeFilter]);
   const currentFinancialPage = Math.min(financialPage, Math.max(1, Math.ceil(filteredPayments.length / 10)));
   const visibleFinancialPayments = sortedFinancialPayments.slice((currentFinancialPage - 1) * 10, currentFinancialPage * 10);
+
+  const getPaymentInfo = (payment: Payment) => {
+    const tenant = tenants.find(
+      (t) => (payment.tenantId && t.id === payment.tenantId) ||
+        (payment.tenantName && t.name.trim().toLowerCase() === payment.tenantName.trim().toLowerCase())
+    );
+    const tUnitNum = tenant?.unitNumber?.trim().toLowerCase();
+    const unit = units.find((u) => u.id === payment.unitId) ||
+      (tenant?.unitId ? units.find((u) => u.id === tenant.unitId) : undefined) ||
+      (tUnitNum ? units.find((u) => u.unitNumber && u.unitNumber.trim().toLowerCase() === tUnitNum) : undefined);
+
+    const propName = (payment.propertyName || tenant?.propertyName || (unit?.propertyId ? properties.find((p) => p.id === unit.propertyId)?.name : "") || unit?.name || "").trim();
+
+    const property = properties.find(
+      (p) => (unit?.propertyId && p.id === unit.propertyId) ||
+        (propName && p.name.trim().toLowerCase() === propName.toLowerCase())
+    );
+
+    const isHouse = Boolean(
+      (property && (property.type === "house" || property.type === "residential")) ||
+      (unit && unit.type === "house") ||
+      (propName && /house|villa|camella|home|subdivision/i.test(propName)) ||
+      /house/i.test(unit?.unitNumber || tenant?.unitNumber || "")
+    );
+
+    const isCondo = !isHouse && Boolean(
+      (property && (property.type === "condominium" || property.type === "building" || property.type === "tower")) ||
+      (unit && (unit.type === "condo" || unit.type === "dorm")) ||
+      (propName && /condo|tower|bleu|aeon|building/i.test(propName)) ||
+      Boolean(unit?.unitNumber || tenant?.unitNumber)
+    );
+
+    const unitNumber = unit?.unitNumber || tenant?.unitNumber || "";
+    const propertyName = property?.name || propName || (isCondo ? "AEON BLEU Tower 1" : "Camella Homes Villa Kananga");
+
+    return {
+      tenant,
+      unit,
+      property,
+      isCondo,
+      isHouse,
+      unitNumber,
+      propertyName,
+    };
+  };
+
+  const condoFinancialPayments = sortedFinancialPayments.filter((p) => getPaymentInfo(p).isCondo);
+  const housingFinancialPayments = sortedFinancialPayments.filter((p) => !getPaymentInfo(p).isCondo);
+
+  const currentCondoFinancialPage = Math.min(condoFinancialPage, Math.max(1, Math.ceil(condoFinancialPayments.length / 10)));
+  const visibleCondoFinancialPayments = condoFinancialPayments.slice((currentCondoFinancialPage - 1) * 10, currentCondoFinancialPage * 10);
+
+  const currentHousingFinancialPage = Math.min(housingFinancialPage, Math.max(1, Math.ceil(housingFinancialPayments.length / 10)));
+  const visibleHousingFinancialPayments = housingFinancialPayments.slice((currentHousingFinancialPage - 1) * 10, currentHousingFinancialPage * 10);
 
   useEffect(() => { setUnitPage(1); }, [unitSearch, unitStatusFilter, unitMaintenanceReasonFilter, unitSort]);
   useEffect(() => { setPropertyPage(1); }, [propertySearch, propertyStatusFilter, propertyMaintenanceReasonFilter, propertyTypeFilter, propertySort]);
   useEffect(() => { setOccupancyPage(1); }, [occupancySearch, occupancyFilter, occupancyTypeFilter, occupancySort]);
-  useEffect(() => { setFinancialPage(1); }, [financialSearch, financialStatusFilter, financialMethodFilter, financialUnitFilter, financialDateRange, financialSort]);
+  useEffect(() => {
+    setFinancialPage(1);
+    setCondoFinancialPage(1);
+    setHousingFinancialPage(1);
+  }, [financialSearch, financialStatusFilter, financialMethodFilter, financialUnitFilter, financialDateRange, financialSort]);
 
   const filteredMoveOutRequests = useMemo(() => {
     const q = moveOutSearch.trim().toLowerCase();
@@ -1080,6 +1277,7 @@ export default function OwnerDashboard() {
 
   const handleUpdateMoveOutStatus = async (id: string, status: "approved" | "rejected") => {
     setUpdatingMoveOutId(id);
+    setUpdatingMoveOutAction(status);
     try {
       const res = await fetch(`/api/move-out/${id}`, {
         method: "PATCH",
@@ -1101,6 +1299,7 @@ export default function OwnerDashboard() {
       toast.error(`Failed to ${status} request`);
     } finally {
       setUpdatingMoveOutId(null);
+      setUpdatingMoveOutAction(null);
     }
   };
 
@@ -1156,7 +1355,7 @@ export default function OwnerDashboard() {
     const unitIds = new Set(units.filter((unit) => Boolean(unit.propertyId && propertyIds.has(unit.propertyId))).map((unit) => unit.id));
     const tenantIds = new Set(tenants.filter((tenant) => unitIds.has(tenant.unitId || "")).map((tenant) => tenant.id));
     const collected = payments
-      .filter((payment) => payment.status === "paid" && tenantIds.has(payment.tenantId))
+      .filter((payment) => (payment.status === "paid" || payment.status === "partial") && tenantIds.has(payment.tenantId))
       .reduce((total, payment) => total + payment.amountPaid, 0);
     const rate = Number(agentById.get(agentId)?.commissionRate) || 0;
     summary[agentId] = {
@@ -1245,7 +1444,7 @@ export default function OwnerDashboard() {
   };
 
   const downloadFinancialPdf = () => {
-    const collected = filteredPayments.filter((payment) => payment.status === "paid").reduce((total, payment) => total + payment.amountPaid, 0);
+    const collected = filteredPayments.filter((payment) => payment.status === "paid" || payment.status === "partial").reduce((total, payment) => total + payment.amountPaid, 0);
     const outstanding = filteredPayments.filter((payment) => payment.status !== "paid").reduce((total, payment) => total + payment.balance, 0);
     const lines = [
       `Transactions: ${filteredPayments.length}`,
@@ -1529,6 +1728,7 @@ export default function OwnerDashboard() {
               available={availableUnits.length}
               occupied={occupiedUnits.length}
               maintenance={condoUnits.filter((unit) => unit.status === "maintenance").length}
+              revenue={formatCurrency(condoUnits.reduce((sum, u) => sum + (Number(u.rentAmount) || 0), 0))}
             />
 
             <div className={management.tablePanel} aria-label="Condo units">
@@ -1733,8 +1933,10 @@ export default function OwnerDashboard() {
                     value={propertyTypeFilter}
                     onChange={(e) => setPropertyTypeFilter(e.target.value)}
                     options={[
-                      { value: "all", label: "All Houses" },
+                      { value: "all", label: "All Properties" },
                       { value: "house", label: "House / Residential" },
+                      { value: "condominium", label: "Condominium" },
+                      { value: "building", label: "Building / Apartment" },
                     ]}
                   />
 
@@ -1773,8 +1975,9 @@ export default function OwnerDashboard() {
 
             <PropertyMetrics
               total={housingProperties.length}
-              active={housingProperties.filter(p => p.status === "active").length}
-              inactive={housingProperties.filter(p => p.status === "inactive").length}
+              active={housingProperties.filter(p => p.status === "active" && p.availabilityStatus !== "Under Maintenance").length}
+              inactive={housingProperties.filter(p => p.status === "inactive" && p.availabilityStatus !== "Under Maintenance").length}
+              maintenance={housingProperties.filter(p => p.availabilityStatus === "Under Maintenance" || (p.status === "inactive" && (p.maintenanceReason || (p.condition && p.condition.startsWith("Maintenance: "))))).length}
               revenue={formatCurrency(housingProperties.reduce((sum, p) => sum + (p.monthlyRevenue || 0), 0))}
             />
 
@@ -1961,6 +2164,48 @@ export default function OwnerDashboard() {
                             <Button size="sm" variant="outline" onClick={() => handleEditProperty(property)}><Eye className="mr-1 h-3.5 w-3.5" />Edit</Button>
                             <Button size="sm" variant="destructive" onClick={() => handleDeleteProperty(property)}><Trash2 className="mr-1 h-3.5 w-3.5" />Delete</Button>
                           </div>
+                          {/* Unit / Dwelling Info Bar */}
+                          {property.type === "condominium" || property.type === "building" ? (
+                            <div className="mt-3.5 flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/80 p-2.5">
+                              <div className="flex items-center gap-1.5">
+                                <DoorOpen className="h-4 w-4 text-blue-600" />
+                                <span className="text-xs font-semibold text-slate-700">Units:</span>
+                                <span className="rounded-md bg-white border border-slate-200 px-2 py-0.5 text-xs font-bold text-slate-900 shadow-2xs">
+                                  {units.filter((u) => u.propertyId === property.id).length}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  title="Decrease vacant unit"
+                                  onClick={() => handleDirectChangePropertyUnitCount(property, -1)}
+                                  className="h-7 px-2 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                >
+                                  - Unit
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  title="Increase unit"
+                                  onClick={() => handleDirectChangePropertyUnitCount(property, 1)}
+                                  className="h-7 px-2 text-xs font-bold text-blue-700 border-blue-200 bg-blue-50/60 hover:bg-blue-100 cursor-pointer"
+                                >
+                                  + Unit
+                                </Button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="mt-3.5 flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs">
+                              <div className="flex items-center gap-1.5 text-slate-700">
+                                <Home className="h-4 w-4 text-blue-600" />
+                                <span className="font-semibold">Property Type:</span>
+                              </div>
+                              <span className="font-bold text-slate-900 bg-white border border-slate-200 px-2.5 py-0.5 rounded-md shadow-2xs">
+                                Single House
+                              </span>
+                            </div>
+                          )}
                         </CardContent>
                       </Card>
                     );
@@ -2048,288 +2293,433 @@ export default function OwnerDashboard() {
               propertiesCount={properties.length}
             />
 
-            <div className={management.tablePanel} aria-label="Property Occupancy">
-              <div className={management.tableHeader}>
-                <h3 className={management.tableTitle}>Portfolio Breakdown</h3>
-                <div className={management.tableControls}>
-                  <select value={occupancySort} onChange={(event) => setOccupancySort(event.target.value)} aria-label="Sort occupancy">
-                    <option value="name-asc">Property Name (A-Z)</option>
-                    <option value="units-desc">Most Units</option>
-                  </select>
-                </div>
-              </div>
-
-              {initialLoad ? (
+            {initialLoad ? (
+              <div className={management.tablePanel}>
                 <div className={management.empty} role="status">Loading occupancy data...</div>
-              ) : loadError ? (
+              </div>
+            ) : loadError ? (
+              <div className={management.tablePanel}>
                 <div className={management.empty} role="alert">
                   <strong>Unable to load occupancy data</strong>
                   <Button variant="outline" onClick={() => void loadData()}>Try again</Button>
                 </div>
-              ) : filteredOccupancyProperties.length === 0 ? (
+              </div>
+            ) : filteredOccupancyProperties.length === 0 ? (
+              <div className={management.tablePanel}>
                 <div className={management.empty}>
                   <Building2 aria-hidden="true" />
                   <strong>{properties.length ? "No properties match these occupancy filters" : "No properties yet"}</strong>
                   <p>{properties.length ? "Adjust your search or change filters to see occupancy." : "Register properties and units to monitor portfolio occupancy."}</p>
                 </div>
-              ) : occupancyDisplayMode === "table" ? (
-                <>
-                  <div className={management.tableScroll}>
-                    <table className={management.table}>
-                      <thead>
-                        <tr>
-                          <th>Property Photo</th>
-                          <th>Property Name</th>
-                          <th>Location</th>
-                          <th>Type</th>
-                          <th>Total Units</th>
-                          <th>Occupied</th>
-                          <th>Vacant</th>
-                          <th>Status</th>
-                          <th>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {visibleOccupancyProperties.map((property) => {
-                          const propertyUnits = units.filter((u) => u.propertyId === property.id);
-                          const occupied = propertyUnits.filter((u) => u.status === "occupied").length;
-                          const vacant = propertyUnits.filter((u) => u.status === "vacant").length;
-                          const propImgs = property.imageUrls?.length ? property.imageUrls : property.imageUrl ? [property.imageUrl] : [];
+              </div>
+            ) : occupancyDisplayMode === "table" ? (
+              <div className="space-y-6">
+                {/* Condominium Properties Section */}
+                {(occupancyTypeFilter === "all" || occupancyTypeFilter === "condominium") && (
+                  <div className={management.tablePanel} aria-label="Condominium Occupancy">
+                    <div className={management.tableHeader}>
+                      <div className="flex items-center gap-2.5">
+                        <Building2 className="h-5 w-5 text-blue-600" />
+                        <h3 className={management.tableTitle}>Condominium Properties</h3>
+                        <span className={management.count}>
+                          {sortedOccupancyProperties.filter((p) => p.type === "condominium" || p.type === "building").length}
+                        </span>
+                      </div>
+                      <div className={management.tableControls}>
+                        <select value={occupancySort} onChange={(event) => setOccupancySort(event.target.value)} aria-label="Sort condominium occupancy">
+                          <option value="name-asc">Property Name (A-Z)</option>
+                          <option value="units-desc">Most Units</option>
+                        </select>
+                      </div>
+                    </div>
 
-                          return (
-                            <tr key={property.id}>
-                              <td>
-                                <UnitImageCarousel
-                                  images={propImgs}
-                                  alt={property.name}
-                                  title={property.name}
-                                  subtitle={property.location || ""}
-                                  className="h-10 w-14 shrink-0 rounded-md border border-slate-200 cursor-pointer shadow-2xs hover:shadow-md transition-all"
-                                  imageClassName="group-hover:scale-100"
-                                />
-                              </td>
-                              <td className="font-semibold text-slate-900">{property.name}</td>
-                              <td>
-                                <div className="flex items-center gap-2">
-                                  <MapPin className="h-4 w-4 text-blue-600 shrink-0" />
-                                  <span className="text-sm font-medium text-slate-800 truncate max-w-[200px]" title={property.location}>
-                                    {property.location || "—"}
-                                  </span>
-                                </div>
-                              </td>
-                              <td className="capitalize text-slate-700 font-medium">
-                                {property.type === "condominium" ? "Condominium" : "Residential House"}
-                              </td>
-                              <td className="font-semibold tabular-nums">
-                                {property.type?.toLowerCase() === "house" ? "—" : propertyUnits.length}
-                              </td>
-                              <td className="text-blue-700 font-semibold tabular-nums">
-                                {property.type?.toLowerCase() === "house" ? "—" : occupied}
-                              </td>
-                              <td className="text-emerald-700 font-semibold tabular-nums">
-                                {property.type?.toLowerCase() === "house" ? "—" : vacant}
-                              </td>
-                              <td>
-                                <Badge
-                                  className={`shrink-0 font-bold text-xs px-2.5 py-0.5 rounded-full border ${propertyUnits.length > 0 && occupied === propertyUnits.length
-                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                    : occupied > 0
-                                      ? "bg-blue-50 text-blue-700 border-blue-200"
-                                      : "bg-slate-50 text-slate-600 border-slate-200"
-                                    }`}
-                                >
-                                  {propertyUnits.length > 0 && occupied === propertyUnits.length
-                                    ? "Fully Leased"
-                                    : occupied > 0
-                                      ? `${occupied} Occupied`
-                                      : "Vacant"}
-                                </Badge>
-                              </td>
-                              <td>
-                                <div className="flex items-center justify-end gap-2">
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => setHistoryTarget({ propertyId: property.id, title: `Tenancy history · ${property.name}` })}
-                                    className="h-8 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                                  >
-                                    <HistoryIcon className="mr-1 h-3.5 w-3.5" />History
-                                  </Button>
-                                  {property.type === "condominium" ? (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() => {
-                                        setUnitSearch(property.name);
-                                        setActiveTab("units");
-                                        window.location.hash = "units";
-                                      }}
-                                      className="h-8 text-xs font-semibold text-blue-700 hover:bg-blue-50 border-blue-200"
-                                    >
-                                      View Units
-                                    </Button>
-                                  ) : (
-                                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-50 text-slate-600 border border-slate-200">
-                                      Single Dwelling
-                                    </span>
-                                  )}
-                                </div>
-                              </td>
+                    {sortedOccupancyProperties.filter((p) => p.type === "condominium" || p.type === "building").length === 0 ? (
+                      <div className={management.empty}>
+                        <Building2 className="h-8 w-8 text-slate-300" />
+                        <p className="text-sm font-medium text-slate-700">No condominium properties</p>
+                        <p className="text-xs text-slate-500">Condo buildings with multiple units will appear here.</p>
+                      </div>
+                    ) : (
+                      <div className={management.tableScroll}>
+                        <table className={management.table}>
+                          <thead>
+                            <tr>
+                              <th>Property Photo</th>
+                              <th>Property Name</th>
+                              <th>Location</th>
+                              <th>Total Units</th>
+                              <th>Occupied</th>
+                              <th>Vacant</th>
+                              <th>Status</th>
+                              <th>Actions</th>
                             </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                          </thead>
+                          <tbody>
+                            {sortedOccupancyProperties
+                              .filter((p) => p.type === "condominium" || p.type === "building")
+                              .map((property) => {
+                                const propertyUnits = units.filter((u) => u.propertyId === property.id);
+                                const occupied = propertyUnits.filter((u) => u.status === "occupied").length;
+                                const vacant = propertyUnits.filter((u) => u.status === "vacant").length;
+                                const propImgs = property.imageUrls?.length ? property.imageUrls : property.imageUrl ? [property.imageUrl] : [];
+
+                                return (
+                                  <tr key={property.id}>
+                                    <td>
+                                      <UnitImageCarousel
+                                        images={propImgs}
+                                        alt={property.name}
+                                        title={property.name}
+                                        subtitle={property.location || ""}
+                                        className="h-10 w-14 shrink-0 rounded-md border border-slate-200 cursor-pointer shadow-2xs hover:shadow-md transition-all"
+                                        imageClassName="group-hover:scale-100"
+                                      />
+                                    </td>
+                                    <td className="font-semibold text-slate-900">{property.name}</td>
+                                    <td>
+                                      <div className="flex items-center gap-2">
+                                        <MapPin className="h-4 w-4 text-blue-600 shrink-0" />
+                                        <span className="text-sm font-medium text-slate-800 truncate max-w-[200px]" title={property.location}>
+                                          {property.location || "—"}
+                                        </span>
+                                      </div>
+                                    </td>
+                                    <td className="font-semibold tabular-nums">{propertyUnits.length}</td>
+                                    <td className="text-blue-700 font-semibold tabular-nums">{occupied}</td>
+                                    <td className="text-emerald-700 font-semibold tabular-nums">{vacant}</td>
+                                    <td>
+                                      <Badge
+                                        className={`shrink-0 font-bold text-xs px-2.5 py-0.5 rounded-full border ${propertyUnits.length > 0 && occupied === propertyUnits.length
+                                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                          : occupied > 0
+                                            ? "bg-blue-50 text-blue-700 border-blue-200"
+                                            : "bg-slate-50 text-slate-600 border-slate-200"
+                                          }`}
+                                      >
+                                        {propertyUnits.length > 0 && occupied === propertyUnits.length
+                                          ? "Fully Leased"
+                                          : occupied > 0
+                                            ? `${occupied} Occupied`
+                                            : "Vacant"}
+                                      </Badge>
+                                    </td>
+                                    <td>
+                                      <div className="flex items-center justify-end gap-2">
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          onClick={() => setHistoryTarget({ propertyId: property.id, title: `Tenancy history · ${property.name}` })}
+                                          className="h-8 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                        >
+                                          <HistoryIcon className="mr-1 h-3.5 w-3.5" />History
+                                        </Button>
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          onClick={() => {
+                                            setUnitSearch(property.name);
+                                            setActiveTab("units");
+                                            window.location.hash = "units";
+                                          }}
+                                          className="h-8 text-xs font-semibold text-blue-700 hover:bg-blue-50 border-blue-200"
+                                        >
+                                          View Units
+                                        </Button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </div>
-                  <ManagementPagination page={currentOccupancyPage} total={filteredOccupancyProperties.length} noun="properties" onPageChange={setOccupancyPage} />
-                </>
-              ) : (
-                <>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5 p-4">
-                    {visibleOccupancyProperties.map((property) => {
-                      const propertyUnits = units.filter((unit) => unit.propertyId === property.id);
-                      const occupied = propertyUnits.filter((unit) => unit.status === "occupied").length;
-                      const vacant = propertyUnits.filter((unit) => unit.status === "vacant").length;
-                      const maintenance = propertyUnits.filter((unit) => unit.status === "maintenance").length;
-                      const rate = propertyUnits.length ? Math.round((occupied / propertyUnits.length) * 100) : 0;
-                      const propImgs = property.imageUrls?.length ? property.imageUrls : property.imageUrl ? [property.imageUrl] : [];
+                )}
 
-                      return (
-                        <div
-                          key={property.id}
-                          className="group relative rounded-2xl border border-slate-200/90 bg-white p-5 hover:border-blue-300 hover:shadow-md transition-all duration-200"
-                        >
-                          <div className="flex items-start gap-4">
-                            <UnitImageCarousel
-                              images={propImgs}
-                              alt={property.name}
-                              title={property.name}
-                              subtitle={property.location || ""}
-                              className="h-16 w-20 shrink-0 rounded-xl border border-slate-200 shadow-2xs"
-                              imageClassName="group-hover:scale-105"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center justify-between gap-2">
-                                <h3 className="truncate font-bold text-slate-900 group-hover:text-blue-600 transition-colors">
-                                  {property.name}
-                                </h3>
-                                <Badge
-                                  className={`shrink-0 font-bold text-xs px-2.5 py-0.5 rounded-full border ${propertyUnits.length > 0 && occupied === propertyUnits.length
-                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                    : occupied > 0
-                                      ? "bg-blue-50 text-blue-700 border-blue-200"
-                                      : "bg-slate-50 text-slate-600 border-slate-200"
-                                    }`}
-                                >
-                                  {propertyUnits.length > 0 && occupied === propertyUnits.length
-                                    ? "Fully Leased"
-                                    : occupied > 0
-                                      ? `${occupied} Leased`
-                                      : "Vacant"}
-                                </Badge>
-                              </div>
-                              <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500 truncate">
-                                <MapPin className="h-3.5 w-3.5 text-blue-600 shrink-0" />
-                                <span className="truncate">{property.location || "Location not specified"}</span>
-                              </div>
-                              <div className="mt-1.5 flex items-center gap-2">
-                                <Badge variant="outline" className="text-[10px] font-semibold text-slate-600 bg-slate-50 border-slate-200 capitalize">
-                                  {property.type === "condominium" ? "Condominium" : "Residential House"}
-                                </Badge>
-                                <span className="text-[11px] text-slate-400 font-medium">
-                                  {propertyUnits.length} total {propertyUnits.length === 1 ? "unit" : "units"}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
+                {/* Single House Properties Section */}
+                {(occupancyTypeFilter === "all" || occupancyTypeFilter === "house") && (
+                  <div className={management.tablePanel} aria-label="Single House Properties">
+                    <div className={management.tableHeader}>
+                      <div className="flex items-center gap-2.5">
+                        <Home className="h-5 w-5 text-amber-600" />
+                        <h3 className={management.tableTitle}>Single House Properties</h3>
+                        <span className={management.count}>
+                          {sortedOccupancyProperties.filter((p) => p.type !== "condominium" && p.type !== "building").length}
+                        </span>
+                      </div>
+                      {occupancyTypeFilter === "house" && (
+                        <div className={management.tableControls}>
+                          <select value={occupancySort} onChange={(event) => setOccupancySort(event.target.value)} aria-label="Sort single house occupancy">
+                            <option value="name-asc">Property Name (A-Z)</option>
+                          </select>
+                        </div>
+                      )}
+                    </div>
 
-                          {/* Progress Track */}
-                          <div className="mt-4">
-                            <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
-                              <span className="text-slate-600">Unit Capacity</span>
-                              <span className="text-slate-900 font-bold">{occupied} of {propertyUnits.length} units leased</span>
-                            </div>
-                            <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                              <div
-                                className="h-full rounded-full transition-all duration-500 bg-blue-600"
-                                style={{ width: `${propertyUnits.length ? Math.min(100, Math.round((occupied / propertyUnits.length) * 100)) : 0}%` }}
-                              />
-                            </div>
-                          </div>
+                    {sortedOccupancyProperties.filter((p) => p.type !== "condominium" && p.type !== "building").length === 0 ? (
+                      <div className={management.empty}>
+                        <Home className="h-8 w-8 text-slate-300" />
+                        <p className="text-sm font-medium text-slate-700">No single house properties</p>
+                        <p className="text-xs text-slate-500">Standalone houses will appear here.</p>
+                      </div>
+                    ) : (
+                      <div className={management.tableScroll}>
+                        <table className={management.table}>
+                          <thead>
+                            <tr>
+                              <th>Property Photo</th>
+                              <th>House Name</th>
+                              <th>Location</th>
+                              <th>Current Tenant</th>
+                              <th>Monthly Rent</th>
+                              <th>Status</th>
+                              <th>Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {sortedOccupancyProperties
+                              .filter((p) => p.type !== "condominium" && p.type !== "building")
+                              .map((property) => {
+                                const propertyUnit = units.find((u) => u.propertyId === property.id);
+                                const houseTenant = tenants.find((t) =>
+                                  (propertyUnit?.tenantId && t.id === propertyUnit.tenantId) ||
+                                  (propertyUnit && t.unitId === propertyUnit.id) ||
+                                  (t.propertyName && property.name && t.propertyName.trim().toLowerCase() === property.name.trim().toLowerCase())
+                                );
+                                const rent = property.rentAmount || propertyUnit?.rentAmount || 15000;
+                                const isOccupied = Boolean(propertyUnit?.status === "occupied" || houseTenant);
+                                const propImgs = property.imageUrls?.length ? property.imageUrls : property.imageUrl ? [property.imageUrl] : [];
 
-                          {/* Stat chips */}
-                          <div className="mt-3.5 flex flex-wrap items-center gap-2 text-xs">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-50 font-semibold text-blue-700">
-                              <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
-                              {occupied} Occupied
-                            </span>
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 font-semibold text-emerald-700">
-                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                              {vacant} Vacant
-                            </span>
-                            {maintenance > 0 && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-50 font-semibold text-amber-700">
-                                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                                {maintenance} Maintenance
+                                return (
+                                  <tr key={property.id}>
+                                    <td>
+                                      <UnitImageCarousel
+                                        images={propImgs}
+                                        alt={property.name}
+                                        title={property.name}
+                                        subtitle={property.location || ""}
+                                        className="h-10 w-14 shrink-0 rounded-md border border-slate-200 cursor-pointer shadow-2xs hover:shadow-md transition-all"
+                                        imageClassName="group-hover:scale-100"
+                                      />
+                                    </td>
+                                    <td className="font-semibold text-slate-900">{property.name}</td>
+                                    <td>
+                                      <div className="flex items-center gap-2">
+                                        <MapPin className="h-4 w-4 text-blue-600 shrink-0" />
+                                        <span className="text-sm font-medium text-slate-800 truncate max-w-[200px]" title={property.location}>
+                                          {property.location || "—"}
+                                        </span>
+                                      </div>
+                                    </td>
+                                    <td className="px-3 py-2.5">
+                                      {houseTenant ? (
+                                        <div className="flex items-center gap-2">
+                                          <div className="h-7 w-7 rounded-full bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center font-bold text-xs shrink-0">
+                                            {houseTenant.name.charAt(0).toUpperCase()}
+                                          </div>
+                                          <div className="min-w-0">
+                                            <p className="font-semibold text-slate-900 truncate">{houseTenant.name}</p>
+                                            {houseTenant.email && <p className="text-[10px] text-slate-500 truncate">{houseTenant.email}</p>}
+                                          </div>
+                                        </div>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1.5 text-xs text-slate-400 italic">
+                                          <User className="h-3.5 w-3.5 text-slate-300" />
+                                          No tenant assigned
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="font-bold text-slate-900 tabular-nums">
+                                      {formatCurrency(Number(rent))}
+                                    </td>
+                                    <td>
+                                      <Badge
+                                        className={`shrink-0 font-bold text-xs px-2.5 py-0.5 rounded-full border ${isOccupied
+                                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                          : "bg-slate-50 text-slate-600 border-slate-200"
+                                          }`}
+                                      >
+                                        {isOccupied ? "Occupied" : "Vacant"}
+                                      </Badge>
+                                    </td>
+                                    <td>
+                                      <div className="flex items-center justify-end gap-2">
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          onClick={() => setHistoryTarget({ propertyId: property.id, title: `Tenancy history · ${property.name}` })}
+                                          className="h-8 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                        >
+                                          <HistoryIcon className="mr-1 h-3.5 w-3.5" />History
+                                        </Button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className={management.tablePanel} aria-label="Portfolio Breakdown">
+                <div className={management.tableHeader}>
+                  <h3 className={management.tableTitle}>Portfolio Breakdown</h3>
+                  <div className={management.tableControls}>
+                    <select value={occupancySort} onChange={(event) => setOccupancySort(event.target.value)} aria-label="Sort occupancy">
+                      <option value="name-asc">Property Name (A-Z)</option>
+                      <option value="units-desc">Most Units</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5 p-4">
+                  {visibleOccupancyProperties.map((property) => {
+                    const propertyUnits = units.filter((unit) => unit.propertyId === property.id);
+                    const occupied = propertyUnits.filter((unit) => unit.status === "occupied").length;
+                    const vacant = propertyUnits.filter((unit) => unit.status === "vacant").length;
+                    const maintenance = propertyUnits.filter((unit) => unit.status === "maintenance").length;
+                    const rate = propertyUnits.length ? Math.round((occupied / propertyUnits.length) * 100) : 0;
+                    const propImgs = property.imageUrls?.length ? property.imageUrls : property.imageUrl ? [property.imageUrl] : [];
+
+                    return (
+                      <div
+                        key={property.id}
+                        className="group relative rounded-2xl border border-slate-200/90 bg-white p-5 hover:border-blue-300 hover:shadow-md transition-all duration-200"
+                      >
+                        <div className="flex items-start gap-4">
+                          <UnitImageCarousel
+                            images={propImgs}
+                            alt={property.name}
+                            title={property.name}
+                            subtitle={property.location || ""}
+                            className="h-16 w-20 shrink-0 rounded-xl border border-slate-200 shadow-2xs"
+                            imageClassName="group-hover:scale-105"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <h3 className="truncate font-bold text-slate-900 group-hover:text-blue-600 transition-colors">
+                                {property.name}
+                              </h3>
+                              <Badge
+                                className={`shrink-0 font-bold text-xs px-2.5 py-0.5 rounded-full border ${propertyUnits.length > 0 && occupied === propertyUnits.length
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  : occupied > 0
+                                    ? "bg-blue-50 text-blue-700 border-blue-200"
+                                    : "bg-slate-50 text-slate-600 border-slate-200"
+                                  }`}
+                              >
+                                {propertyUnits.length > 0 && occupied === propertyUnits.length
+                                  ? "Fully Leased"
+                                  : occupied > 0
+                                    ? `${occupied} Leased`
+                                    : "Vacant"}
+                              </Badge>
+                            </div>
+                            <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500 truncate">
+                              <MapPin className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                              <span className="truncate">{property.location || "Location not specified"}</span>
+                            </div>
+                            <div className="mt-1.5 flex items-center gap-2">
+                              <Badge variant="outline" className="text-[10px] font-semibold text-slate-600 bg-slate-50 border-slate-200 capitalize">
+                                {property.type === "condominium" ? "Condominium" : "Residential House"}
+                              </Badge>
+                              <span className="text-[11px] text-slate-400 font-medium">
+                                {propertyUnits.length} total {propertyUnits.length === 1 ? "unit" : "units"}
                               </span>
-                            )}
-                          </div>
-
-                          {/* Individual Units Pills */}
-                          {propertyUnits.length > 0 && (
-                            <div className="mt-4 pt-3 border-t border-slate-100">
-                              <div className="flex items-center justify-between gap-2 mb-2">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Unit Breakdown</span>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setUnitSearch(property.name);
-                                    setActiveTab("units");
-                                    window.location.hash = "units";
-                                  }}
-                                  className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
-                                >
-                                  View all in Units &rarr;
-                                </button>
-                              </div>
-                              <div className="flex flex-wrap gap-1.5">
-                                {propertyUnits.slice(0, 8).map((unit) => (
-                                  <span
-                                    key={unit.id}
-                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border ${unit.status === "occupied"
-                                      ? "bg-blue-50/60 text-blue-700 border-blue-200/80"
-                                      : unit.status === "vacant"
-                                        ? "bg-emerald-50/60 text-emerald-700 border-emerald-200/80"
-                                        : "bg-amber-50/60 text-amber-700 border-amber-200/80"
-                                      }`}
-                                  >
-                                    <span
-                                      className={`h-1.5 w-1.5 rounded-full ${unit.status === "occupied"
-                                        ? "bg-blue-600"
-                                        : unit.status === "vacant"
-                                          ? "bg-emerald-600"
-                                          : "bg-amber-500"
-                                        }`}
-                                    />
-                                    Unit {unit.unitNumber}
-                                  </span>
-                                ))}
-                                {propertyUnits.length > 8 && (
-                                  <span className="text-[11px] font-semibold text-slate-400 self-center">
-                                    +{propertyUnits.length - 8} more
-                                  </span>
-                                )}
-                              </div>
                             </div>
+                          </div>
+                        </div>
+
+                        {/* Progress Track */}
+                        <div className="mt-4">
+                          <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
+                            <span className="text-slate-600">Unit Capacity</span>
+                            <span className="text-slate-900 font-bold">{occupied} of {propertyUnits.length} units leased</span>
+                          </div>
+                          <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+                            <div
+                              className="h-full rounded-full transition-all duration-500 bg-blue-600"
+                              style={{ width: `${propertyUnits.length ? Math.min(100, Math.round((occupied / propertyUnits.length) * 100)) : 0}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Stat chips */}
+                        <div className="mt-3.5 flex flex-wrap items-center gap-2 text-xs">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-50 font-semibold text-blue-700">
+                            <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
+                            {occupied} Occupied
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 font-semibold text-emerald-700">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+                            {vacant} Vacant
+                          </span>
+                          {maintenance > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-50 font-semibold text-amber-700">
+                              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                              {maintenance} Maintenance
+                            </span>
                           )}
                         </div>
-                      );
-                    })}
-                  </div>
-                  <ManagementPagination page={currentOccupancyPage} total={filteredOccupancyProperties.length} noun="properties" onPageChange={setOccupancyPage} />
-                </>
-              )}
-            </div>
+
+                        {/* Individual Units Pills */}
+                        {propertyUnits.length > 0 && (
+                          <div className="mt-4 pt-3 border-t border-slate-100">
+                            <div className="flex items-center justify-between gap-2 mb-2">
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Unit Breakdown</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setUnitSearch(property.name);
+                                  setActiveTab("units");
+                                  window.location.hash = "units";
+                                }}
+                                className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
+                              >
+                                View all in Units &rarr;
+                              </button>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {propertyUnits.slice(0, 8).map((unit) => (
+                                <span
+                                  key={unit.id}
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border ${unit.status === "occupied"
+                                    ? "bg-blue-50/60 text-blue-700 border-blue-200/80"
+                                    : unit.status === "vacant"
+                                      ? "bg-emerald-50/60 text-emerald-700 border-emerald-200/80"
+                                      : "bg-amber-50/60 text-amber-700 border-amber-200/80"
+                                    }`}
+                                >
+                                  <span
+                                    className={`h-1.5 w-1.5 rounded-full ${unit.status === "occupied"
+                                      ? "bg-blue-600"
+                                      : unit.status === "vacant"
+                                        ? "bg-emerald-600"
+                                        : "bg-amber-500"
+                                      }`}
+                                  />
+                                  Unit {unit.unitNumber}
+                                </span>
+                              ))}
+                              {propertyUnits.length > 8 && (
+                                <span className="text-[11px] font-semibold text-slate-400 self-center">
+                                  +{propertyUnits.length - 8} more
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <ManagementPagination page={currentOccupancyPage} total={filteredOccupancyProperties.length} noun="properties" onPageChange={setOccupancyPage} />
+              </div>
+            )}
           </section>
         </motion.div>
       )}
@@ -2582,6 +2972,94 @@ export default function OwnerDashboard() {
             icon={LogOut}
           />
 
+          {/* Move-Out KPI Metric Boxes */}
+          <section className={management.metrics} aria-label="Move-out summary metrics">
+            <button
+              type="button"
+              onClick={() => setMoveOutStatusFilter("all")}
+              className={cn(
+                management.metric,
+                "text-left transition-all cursor-pointer hover:border-blue-300",
+                moveOutStatusFilter === "all" && "ring-2 ring-blue-500 border-blue-400 bg-blue-50/40 shadow-xs"
+              )}
+            >
+              <span className={`${management.metricIcon} ${management.blue}`}><LogOut aria-hidden="true" /></span>
+              <div className={management.metricCopy}>
+                <p>Total Requests</p>
+                <strong>{moveOutCounts.all}</strong>
+                <small>All move-out notices</small>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMoveOutStatusFilter(moveOutStatusFilter === "pending" ? "all" : "pending")}
+              className={cn(
+                management.metric,
+                "text-left transition-all cursor-pointer hover:border-amber-300",
+                moveOutStatusFilter === "pending" && "ring-2 ring-amber-500 border-amber-400 bg-amber-50/50 shadow-xs"
+              )}
+            >
+              <span className={`${management.metricIcon} ${management.amber}`}><Clock aria-hidden="true" /></span>
+              <div className={management.metricCopy}>
+                <p>Pending Review</p>
+                <strong>{moveOutCounts.pending}</strong>
+                <small>Awaiting your review</small>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMoveOutStatusFilter(moveOutStatusFilter === "approved" ? "all" : "approved")}
+              className={cn(
+                management.metric,
+                "text-left transition-all cursor-pointer hover:border-green-300",
+                moveOutStatusFilter === "approved" && "ring-2 ring-green-500 border-green-400 bg-green-50/50 shadow-xs"
+              )}
+            >
+              <span className={`${management.metricIcon} ${management.green}`}><CheckCircle2 aria-hidden="true" /></span>
+              <div className={management.metricCopy}>
+                <p>Approved</p>
+                <strong>{moveOutCounts.approved}</strong>
+                <small>Move-out approved</small>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMoveOutStatusFilter(moveOutStatusFilter === "rejected" ? "all" : "rejected")}
+              className={cn(
+                management.metric,
+                "text-left transition-all cursor-pointer hover:border-red-300",
+                moveOutStatusFilter === "rejected" && "ring-2 ring-red-500 border-red-400 bg-red-50/50 shadow-xs"
+              )}
+            >
+              <span className={`${management.metricIcon} ${management.red}`}><XCircle aria-hidden="true" /></span>
+              <div className={management.metricCopy}>
+                <p>Rejected</p>
+                <strong>{moveOutCounts.rejected}</strong>
+                <small>Declined notices</small>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMoveOutStatusFilter(moveOutStatusFilter === "archived" ? "all" : "archived")}
+              className={cn(
+                management.metric,
+                "text-left transition-all cursor-pointer hover:border-purple-300",
+                moveOutStatusFilter === "archived" && "ring-2 ring-purple-500 border-purple-400 bg-purple-50/50 shadow-xs"
+              )}
+            >
+              <span className={`${management.metricIcon} ${management.purple}`}><Archive aria-hidden="true" /></span>
+              <div className={management.metricCopy}>
+                <p>Archived</p>
+                <strong>{moveOutCounts.archived}</strong>
+                <small>Completed & past</small>
+              </div>
+            </button>
+          </section>
+
           {/* Toolbar & Filter Bar */}
           <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
             {/* Search Input */}
@@ -2649,29 +3127,13 @@ export default function OwnerDashboard() {
           {/* Requests List */}
           <Card className="overflow-hidden border-slate-200 bg-white shadow-sm">
             <CardHeader className="border-b border-slate-100 bg-slate-50/75 px-5 py-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle className="text-sm font-semibold text-slate-900">
-                    Move-Out Requests
-                  </CardTitle>
-                  <CardDescription className="text-xs text-slate-500">
-                    Showing {filteredMoveOutRequests.length} of {moveOutRequests.length} total request{moveOutRequests.length === 1 ? "" : "s"}
-                  </CardDescription>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-700 text-xs">
-                    {moveOutCounts.pending} Pending
-                  </Badge>
-                  <Badge variant="outline" className="border-green-200 bg-green-50 text-green-700 text-xs">
-                    {moveOutCounts.approved} Approved
-                  </Badge>
-                  <Badge variant="outline" className="border-red-200 bg-red-50 text-red-700 text-xs">
-                    {moveOutCounts.rejected} Rejected
-                  </Badge>
-                  <Badge variant="outline" className="border-purple-200 bg-purple-50 text-purple-700 text-xs">
-                    {moveOutCounts.archived} Archived
-                  </Badge>
-                </div>
+              <div>
+                <CardTitle className="text-sm font-semibold text-slate-900">
+                  Move-Out Requests
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Showing {filteredMoveOutRequests.length} of {moveOutRequests.length} total request{moveOutRequests.length === 1 ? "" : "s"}
+                </CardDescription>
               </div>
             </CardHeader>
             <CardContent className="p-0">
@@ -2716,7 +3178,14 @@ export default function OwnerDashboard() {
                             </Badge>
                           </div>
                           <p className="mt-0.5 text-xs text-slate-600">
-                            {request.property_name || "Property"} • Unit {request.unit_id || "N/A"}
+                            {(() => {
+                              const mUnit = units.find((u) => u.id === request.unit_id || u.unitNumber === request.unit_id);
+                              const rawNum = mUnit?.unitNumber || request.unit_id || "";
+                              const cleanNum = rawNum.replace(/^(unit|house)\s+/i, "").trim();
+                              const isHouseReq = mUnit?.type === "house" || /house|camella/i.test(request.property_name || "") || /house/i.test(rawNum);
+                              const label = isHouseReq ? (cleanNum ? `House ${cleanNum}` : "Single House") : (cleanNum ? `Unit ${cleanNum}` : "N/A");
+                              return `${request.property_name || "Property"} • ${label}`;
+                            })()}
                           </p>
                           {request.reason && (
                             <p className="mt-1.5 text-xs text-slate-500 line-clamp-2 bg-slate-50 rounded-md p-2 border border-slate-100">
@@ -2739,7 +3208,7 @@ export default function OwnerDashboard() {
                               onClick={() => handleUpdateMoveOutStatus(request.id, "approved")}
                               className="h-8 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-medium px-3 flex items-center gap-1.5"
                             >
-                              {updatingMoveOutId === request.id ? (
+                              {updatingMoveOutId === request.id && updatingMoveOutAction === "approved" ? (
                                 <>
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                   <span>Approving...</span>
@@ -2755,7 +3224,14 @@ export default function OwnerDashboard() {
                               onClick={() => handleUpdateMoveOutStatus(request.id, "rejected")}
                               className="h-8 rounded-lg border-red-200 text-red-600 hover:bg-red-50 text-xs font-medium px-3 flex items-center gap-1.5"
                             >
-                              Reject
+                              {updatingMoveOutId === request.id && updatingMoveOutAction === "rejected" ? (
+                                <>
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  <span>Rejecting...</span>
+                                </>
+                              ) : (
+                                "Reject"
+                              )}
                             </Button>
                           </>
                         )}
@@ -2822,7 +3298,16 @@ export default function OwnerDashboard() {
                   <Avatar fallback={getInitials(selectedMoveOut.tenant_name || "Tenant")} className="h-12 w-12 bg-blue-100 text-blue-700 font-bold" />
                   <div>
                     <h3 className="font-semibold text-slate-900 text-base">{selectedMoveOut.tenant_name}</h3>
-                    <p className="text-xs text-slate-500">{selectedMoveOut.property_name} • Unit {selectedMoveOut.unit_id}</p>
+                    <p className="text-xs text-slate-500">
+                      {(() => {
+                        const mUnit = units.find((u) => u.id === selectedMoveOut.unit_id || u.unitNumber === selectedMoveOut.unit_id);
+                        const rawNum = mUnit?.unitNumber || selectedMoveOut.unit_id || "";
+                        const cleanNum = rawNum.replace(/^(unit|house)\s+/i, "").trim();
+                        const isHouseReq = mUnit?.type === "house" || /house|camella/i.test(selectedMoveOut.property_name || "") || /house/i.test(rawNum);
+                        const label = isHouseReq ? (cleanNum ? `House ${cleanNum}` : "Single House") : (cleanNum ? `Unit ${cleanNum}` : "N/A");
+                        return `${selectedMoveOut.property_name} • ${label}`;
+                      })()}
+                    </p>
                     <p className="text-[11px] text-slate-400 mt-0.5">Request ID: {selectedMoveOut.id}</p>
                   </div>
                   <div className="ml-auto">
@@ -2889,7 +3374,7 @@ export default function OwnerDashboard() {
                           onClick={() => handleUpdateMoveOutStatus(selectedMoveOut.id, "approved")}
                           className="bg-green-600 hover:bg-green-700 text-white flex items-center gap-1.5"
                         >
-                          {updatingMoveOutId === selectedMoveOut.id ? (
+                          {updatingMoveOutId === selectedMoveOut.id && updatingMoveOutAction === "approved" ? (
                             <>
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
                               <span>Approving...</span>
@@ -2903,9 +3388,16 @@ export default function OwnerDashboard() {
                           variant="outline"
                           disabled={updatingMoveOutId === selectedMoveOut.id}
                           onClick={() => handleUpdateMoveOutStatus(selectedMoveOut.id, "rejected")}
-                          className="text-red-600 border-red-200 hover:bg-red-50"
+                          className="text-red-600 border-red-200 hover:bg-red-50 flex items-center gap-1.5"
                         >
-                          Reject Request
+                          {updatingMoveOutId === selectedMoveOut.id && updatingMoveOutAction === "rejected" ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <span>Rejecting...</span>
+                            </>
+                          ) : (
+                            "Reject Request"
+                          )}
                         </Button>
                       </>
                     )}
@@ -2968,8 +3460,20 @@ export default function OwnerDashboard() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             <Card>
               <CardContent className="min-h-[140px] p-6">
-                <p className="text-sm font-medium text-text-secondary mb-2">Total Collected</p>
-                <p className="text-3xl font-bold text-green-600">{formatCurrency(payments.filter((p) => p.status === "paid").reduce((sum, p) => sum + p.amountPaid, 0))}</p>
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-sm font-medium text-text-secondary">Total Collected</p>
+                  <select
+                    value={paymentsTimeFilter}
+                    onChange={(e) => setPaymentsTimeFilter(e.target.value as any)}
+                    className="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-slate-700 outline-none cursor-pointer"
+                  >
+                    <option value="all">All Time</option>
+                    <option value="monthly">Monthly</option>
+                    <option value="quarterly">Quarterly</option>
+                    <option value="yearly">Yearly</option>
+                  </select>
+                </div>
+                <p className="text-3xl font-bold text-green-600">{formatCurrency(collectedByTimeFilter)}</p>
               </CardContent>
             </Card>
             <Card>
@@ -3064,8 +3568,20 @@ export default function OwnerDashboard() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             <Card>
               <CardContent className="min-h-[140px] p-6">
-                <p className="text-sm font-medium text-text-secondary mb-2">Total Receivables</p>
-                <p className="text-3xl font-bold text-foreground">{formatCurrency(payments.filter((p) => p.status === "pending" || p.status === "overdue").reduce((sum, p) => sum + (p.balance || 0), 0))}</p>
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-sm font-medium text-text-secondary">Total Receivables</p>
+                  <span className="text-[11px] font-semibold text-blue-600 bg-blue-50 border border-blue-200 rounded-md px-2 py-0.5">
+                    {units.filter((u) => u.status === "occupied" || u.tenantId).length} Rented Units
+                  </span>
+                </div>
+                <p className="text-3xl font-bold text-foreground">
+                  {formatCurrency(
+                    payments
+                      .filter((p) => p.status === "pending" || p.status === "overdue" || (p.balance && p.balance > 0))
+                      .reduce((sum, p) => sum + (p.balance || p.amountDue || 0), 0)
+                  )}
+                </p>
+                <p className="text-xs text-slate-500 mt-1">Connected to rented apartments and their monthly rent cost</p>
               </CardContent>
             </Card>
             <Card>
@@ -3116,12 +3632,20 @@ export default function OwnerDashboard() {
       {/* FINANCIAL TRANSACTIONS */}
       {activeTab === "financial" && (() => {
         const filteredCollected = filteredPayments
-          .filter((payment) => payment.status === "paid")
+          .filter((payment) => payment.status === "paid" || payment.status === "partial")
           .reduce((total, payment) => total + payment.amountPaid, 0);
         const filteredOutstanding = filteredPayments
           .filter((payment) => payment.status !== "paid")
           .reduce((total, payment) => total + payment.balance, 0);
         const filteredReceiptCount = filteredPayments.filter((payment) => payment.receiptUrl).length;
+
+        const activeTenants = tenants.filter((t) => t.status !== "inactive" && t.status !== "archived");
+        const monthlyRentedRevenue = activeTenants.reduce((sum, t) => sum + (Number(t.rentAmount) || 0), 0) ||
+          units.filter((u) => u.status === "occupied" || u.tenantId).reduce((sum, u) => sum + (Number(u.rentAmount) || 0), 0);
+        const filteredPendingAmount = filteredPayments
+          .filter((payment) => payment.status === "pending")
+          .reduce((total, payment) => total + payment.amountPaid, 0);
+        const filteredReceivables = filteredOutstanding + filteredPendingAmount;
 
         return (
           <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={management.page}>
@@ -3146,6 +3670,7 @@ export default function OwnerDashboard() {
                     onClick={() => {
                       setFinancialSearch("");
                       setFinancialDateRange("all");
+                      setFinancialPaymentTypeFilter("all");
                       setFinancialMethodFilter("all");
                       setFinancialStatusFilter("all");
                       setFinancialUnitFilter("all");
@@ -3173,26 +3698,39 @@ export default function OwnerDashboard() {
                 </div>
               </div>
 
-              {/* Bottom Row: 4 Filter Dropdowns in a unified, evenly-spaced grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-slate-100">
+              {/* Bottom Row: 5 Filter Dropdowns in a unified, responsive grid without clipping */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2.5 pt-2 border-t border-slate-100 min-w-0">
                 <AnimatedFilterDropdown
                   label="Date Range"
                   value={financialDateRange}
                   onChange={(e) => setFinancialDateRange(e.target.value)}
                   options={[
                     { value: "all", label: "All dates" },
+                    { value: "monthly", label: "This Month (Monthly)" },
+                    { value: "quarterly", label: "This Quarter (Quarterly)" },
+                    { value: "yearly", label: "This Year (Yearly)" },
                     { value: "30", label: "Last 30 days" },
                     { value: "90", label: "Last 90 days" },
-                    { value: "year", label: "This year" },
                   ]}
                 />
 
                 <AnimatedFilterDropdown
-                  label="Payment"
+                  label="Payment Type"
+                  value={financialPaymentTypeFilter}
+                  onChange={(e) => setFinancialPaymentTypeFilter(e.target.value as any)}
+                  options={[
+                    { value: "all", label: "All payment types" },
+                    { value: "regular", label: "Regular rent payment" },
+                    { value: "advance", label: "Advance rent payment" },
+                  ]}
+                />
+
+                <AnimatedFilterDropdown
+                  label="Payment Method"
                   value={financialMethodFilter}
                   onChange={(e) => setFinancialMethodFilter(e.target.value)}
                   options={[
-                    { value: "all", label: "All Payments" },
+                    { value: "all", label: "All Methods" },
                     { value: "cash", label: "Cash" },
                     { value: "upload_receipt", label: "Receipt upload" },
                   ]}
@@ -3216,86 +3754,323 @@ export default function OwnerDashboard() {
                   value={financialUnitFilter}
                   onChange={(e) => setFinancialUnitFilter(e.target.value)}
                   options={[
-                    { value: "all", label: "All units" },
-                    ...units.map((unit) => ({
-                      value: unit.id,
-                      label: `${properties.find((property) => property.id === unit.propertyId)?.name || "Property"} • Unit ${unit.unitNumber}`,
-                    })),
+                    { value: "all", label: "All properties & units" },
+                    ...units.map((unit) => {
+                      const prop = properties.find((property) => property.id === unit.propertyId);
+                      const propName = prop?.name || unit.name || "Property";
+                      const cleanUnitNum = String(unit.unitNumber || "").replace(/^(unit|house)\s+/i, "").trim();
+                      const isHouse = prop?.type === "house" || prop?.type === "residential" || unit.type === "house" || /house|villa|camella|home|subdivision/i.test(propName) || /house/i.test(unit.unitNumber || "");
+                      const unitLabel = isHouse
+                        ? (cleanUnitNum ? `House ${cleanUnitNum}` : "Single House")
+                        : cleanUnitNum ? `Unit ${cleanUnitNum}` : "Condo Unit";
+                      return {
+                        value: unit.id,
+                        label: `${propName} • ${unitLabel}`,
+                      };
+                    }),
                   ]}
                 />
               </div>
             </div>
-            <FinancialMetrics collected={formatCurrency(filteredCollected)} pending={formatCurrency(filteredPayments.filter((payment) => payment.status === "pending").reduce((total, payment) => total + payment.amountPaid, 0))} outstanding={formatCurrency(filteredOutstanding)} transactions={filteredPayments.length} pendingCount={filteredPayments.filter((payment) => payment.status === "pending").length} openCount={filteredPayments.filter((payment) => payment.status !== "paid").length} />
+            <FinancialMetrics
+              collected={formatCurrency(filteredCollected)}
+              monthlyRevenue={formatCurrency(monthlyRentedRevenue)}
+              receivables={formatCurrency(filteredReceivables)}
+              pending={formatCurrency(filteredPendingAmount)}
+              outstanding={formatCurrency(filteredOutstanding)}
+              transactions={filteredPayments.length}
+              pendingCount={filteredPayments.filter((payment) => payment.status === "pending").length}
+              openCount={filteredPayments.filter((payment) => payment.status !== "paid").length}
+            />
             <div className={management.tabs} aria-label="Financial views">{([
               ["payments", "Payments"], ["approvals", "Pending approvals"],
             ] as const).map(([view, label]) => <button key={view} type="button" aria-pressed={financialView === view} onClick={() => setFinancialView(view)}>{label}{view === "approvals" && pendingAssignments.length > 0 && <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">{pendingAssignments.length}</span>}</button>)}</div>
-            {financialView === "payments" && <section className={management.tablePanel} aria-label="Financial transactions">
-              <div className={management.tableHeader}>
-                <h2 className={management.tableTitle}>Transactions <span className={management.count}>{filteredPayments.length}</span></h2>
-                <div className={management.tableControls}><select value={financialSort} onChange={(event) => setFinancialSort(event.target.value)} aria-label="Sort transactions"><option value="date-desc">Sort by: Date (Newest)</option><option value="date-asc">Date (Oldest)</option><option value="tenant">Tenant (A-Z)</option><option value="amount-desc">Amount (Highest first)</option><option value="amount-asc">Amount (Lowest first)</option></select></div>
+            {financialView === "payments" && (
+              <div className="space-y-6">
+                {/* CONDOMINIUM TRANSACTIONS */}
+                <section className={management.tablePanel} aria-label="Condominium unit transactions">
+                  <div className={management.tableHeader}>
+                    <div className="flex items-center gap-2">
+                      <Building2 className="h-5 w-5 text-blue-600" />
+                      <h2 className={management.tableTitle}>
+                        Condominium Transactions <span className={management.count}>{condoFinancialPayments.length}</span>
+                      </h2>
+                    </div>
+                    <div className={management.tableControls}>
+                      <select value={financialSort} onChange={(event) => setFinancialSort(event.target.value)} aria-label="Sort condominium transactions">
+                        <option value="date-desc">Sort by: Date (Newest)</option>
+                        <option value="date-asc">Date (Oldest)</option>
+                        <option value="tenant">Tenant (A-Z)</option>
+                        <option value="amount-desc">Amount (Highest first)</option>
+                        <option value="amount-asc">Amount (Lowest first)</option>
+                      </select>
+                    </div>
+                  </div>
+                  {initialLoad ? (
+                    <div className={management.empty} role="status">Loading transactions...</div>
+                  ) : loadError ? (
+                    <div className={management.empty} role="alert">
+                      <strong>Unable to load your transactions</strong>
+                      <Button variant="outline" onClick={() => void loadData()}>Try again</Button>
+                    </div>
+                  ) : condoFinancialPayments.length === 0 ? (
+                    <div className={management.empty}>
+                      <Building2 className="h-8 w-8 text-slate-300" />
+                      <strong>No condominium transactions found</strong>
+                      <p>Payment activity for condominium units will appear here.</p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className={management.tableScroll}>
+                        <table className={management.table}>
+                          <thead>
+                            <tr>
+                              <th>Date</th>
+                              <th>Tenant</th>
+                              <th>Condo / Unit</th>
+                              <th>Method</th>
+                              <th>Amount</th>
+                              <th>Status</th>
+                              <th>Reference No.</th>
+                              <th>Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {visibleCondoFinancialPayments.map((payment) => {
+                              const info = getPaymentInfo(payment);
+                              const cleanUnit = (info.unitNumber || "").replace(/^(unit|house)\s+/i, "").trim();
+                              return (
+                                <tr key={payment.id}>
+                                  <td className="whitespace-nowrap">{formatDate(payment.paymentDate)}</td>
+                                  <td>
+                                    <span className={management.tenantCell}>
+                                      <span className={management.initials}>{getInitials(payment.tenantName)}</span>
+                                      {payment.tenantName}
+                                    </span>
+                                  </td>
+                                  <td className="whitespace-nowrap">
+                                    <div className="flex flex-col">
+                                      <span className="font-semibold text-slate-900">
+                                        {cleanUnit ? `Unit ${cleanUnit}` : info.propertyName || "Condo Unit"}
+                                      </span>
+                                      {info.propertyName && (
+                                        <span className="text-[10px] text-slate-500">{info.propertyName}</span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td>
+                                    <span
+                                      className={cn(
+                                        "inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider",
+                                        payment.paymentMethod === "cash"
+                                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                          : "bg-blue-50 text-blue-700 border border-blue-200"
+                                      )}
+                                    >
+                                      {payment.paymentMethod === "cash" ? "Cash" : "GCash"}
+                                    </span>
+                                  </td>
+                                  <td className="whitespace-nowrap tabular-nums">{formatCurrency(payment.amountPaid)}</td>
+                                  <td><PaymentStatus status={payment.status} /></td>
+                                  <td className="max-w-44 truncate" title={payment.id}>{payment.id}</td>
+                                  <td>
+                                    <span className={management.actions}>
+                                      {payment.receiptUrl && <Button size="sm" variant="outline" onClick={() => setViewingReceipt(payment)}>Receipt</Button>}
+                                      {payment.status === "pending" && (
+                                        <Button
+                                          size="sm"
+                                          disabled={confirmingPaymentId === payment.id}
+                                          onClick={async () => {
+                                            setConfirmingPaymentId(payment.id);
+                                            try {
+                                              const updated = await verifyPayment(payment, user?.id || "", "paid");
+                                              if (updated) {
+                                                setPayments((current) => current.map((item) => item.id === payment.id ? updated : item));
+                                                toast.success("Payment confirmed");
+                                                window.dispatchEvent(new Event("payment-confirmed"));
+                                              } else {
+                                                toast.error("Unable to confirm this payment");
+                                              }
+                                            } catch {
+                                              toast.error("Unable to confirm this payment");
+                                            } finally {
+                                              setConfirmingPaymentId(null);
+                                            }
+                                          }}
+                                        >
+                                          {confirmingPaymentId === payment.id ? (
+                                            <><Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />Confirming...</>
+                                          ) : (
+                                            "Confirm"
+                                          )}
+                                        </Button>
+                                      )}
+                                      {!payment.receiptUrl && payment.status !== "pending" && <span>–</span>}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                      {condoFinancialPayments.length > 10 && (
+                        <ManagementPagination
+                          page={currentCondoFinancialPage}
+                          total={condoFinancialPayments.length}
+                          noun="transactions"
+                          onPageChange={setCondoFinancialPage}
+                        />
+                      )}
+                    </>
+                  )}
+                </section>
+
+                {/* HOUSING TRANSACTIONS */}
+                <section className={management.tablePanel} aria-label="Housing transactions">
+                  <div className={management.tableHeader}>
+                    <div className="flex items-center gap-2">
+                      <Home className="h-5 w-5 text-amber-600" />
+                      <h2 className={management.tableTitle}>
+                        Housing Transactions <span className={management.count}>{housingFinancialPayments.length}</span>
+                      </h2>
+                    </div>
+                    <div className={management.tableControls}>
+                      <select value={financialSort} onChange={(event) => setFinancialSort(event.target.value)} aria-label="Sort housing transactions">
+                        <option value="date-desc">Sort by: Date (Newest)</option>
+                        <option value="date-asc">Date (Oldest)</option>
+                        <option value="tenant">Tenant (A-Z)</option>
+                        <option value="amount-desc">Amount (Highest first)</option>
+                        <option value="amount-asc">Amount (Lowest first)</option>
+                      </select>
+                    </div>
+                  </div>
+                  {initialLoad ? (
+                    <div className={management.empty} role="status">Loading transactions...</div>
+                  ) : loadError ? (
+                    <div className={management.empty} role="alert">
+                      <strong>Unable to load your transactions</strong>
+                      <Button variant="outline" onClick={() => void loadData()}>Try again</Button>
+                    </div>
+                  ) : housingFinancialPayments.length === 0 ? (
+                    <div className={management.empty}>
+                      <Home className="h-8 w-8 text-slate-300" />
+                      <strong>No housing transactions found</strong>
+                      <p>Payment activity for residential houses will appear here.</p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className={management.tableScroll}>
+                        <table className={management.table}>
+                          <thead>
+                            <tr>
+                              <th>Date</th>
+                              <th>Tenant</th>
+                              <th>Property / House</th>
+                              <th>Method</th>
+                              <th>Amount</th>
+                              <th>Status</th>
+                              <th>Reference No.</th>
+                              <th>Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {visibleHousingFinancialPayments.map((payment) => {
+                              const info = getPaymentInfo(payment);
+                              const cleanHouse = (info.unitNumber || "").replace(/^(unit|house)\s+/i, "").trim();
+                              return (
+                                <tr key={payment.id}>
+                                  <td className="whitespace-nowrap">{formatDate(payment.paymentDate)}</td>
+                                  <td>
+                                    <span className={management.tenantCell}>
+                                      <span className={management.initials}>{getInitials(payment.tenantName)}</span>
+                                      {payment.tenantName}
+                                    </span>
+                                  </td>
+                                  <td className="whitespace-nowrap">
+                                    <div className="flex items-center gap-2">
+                                      <Home className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                                      <div className="flex flex-col">
+                                        <span className="font-semibold text-slate-900">
+                                          {info.propertyName || "Single House"}
+                                        </span>
+                                        {cleanHouse && (
+                                          <span className="text-[10px] text-slate-500">
+                                            House {cleanHouse}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td>
+                                    <span
+                                      className={cn(
+                                        "inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider",
+                                        payment.paymentMethod === "cash"
+                                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                          : "bg-blue-50 text-blue-700 border border-blue-200"
+                                      )}
+                                    >
+                                      {payment.paymentMethod === "cash" ? "Cash" : "GCash"}
+                                    </span>
+                                  </td>
+                                  <td className="whitespace-nowrap tabular-nums">{formatCurrency(payment.amountPaid)}</td>
+                                  <td><PaymentStatus status={payment.status} /></td>
+                                  <td className="max-w-44 truncate" title={payment.id}>{payment.id}</td>
+                                  <td>
+                                    <span className={management.actions}>
+                                      {payment.receiptUrl && <Button size="sm" variant="outline" onClick={() => setViewingReceipt(payment)}>Receipt</Button>}
+                                      {payment.status === "pending" && (
+                                        <Button
+                                          size="sm"
+                                          disabled={confirmingPaymentId === payment.id}
+                                          onClick={async () => {
+                                            setConfirmingPaymentId(payment.id);
+                                            try {
+                                              const updated = await verifyPayment(payment, user?.id || "", "paid");
+                                              if (updated) {
+                                                setPayments((current) => current.map((item) => item.id === payment.id ? updated : item));
+                                                toast.success("Payment confirmed");
+                                                window.dispatchEvent(new Event("payment-confirmed"));
+                                              } else {
+                                                toast.error("Unable to confirm this payment");
+                                              }
+                                            } catch {
+                                              toast.error("Unable to confirm this payment");
+                                            } finally {
+                                              setConfirmingPaymentId(null);
+                                            }
+                                          }}
+                                        >
+                                          {confirmingPaymentId === payment.id ? (
+                                            <><Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />Confirming...</>
+                                          ) : (
+                                            "Confirm"
+                                          )}
+                                        </Button>
+                                      )}
+                                      {!payment.receiptUrl && payment.status !== "pending" && <span>–</span>}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                      {housingFinancialPayments.length > 10 && (
+                        <ManagementPagination
+                          page={currentHousingFinancialPage}
+                          total={housingFinancialPayments.length}
+                          noun="transactions"
+                          onPageChange={setHousingFinancialPage}
+                        />
+                      )}
+                    </>
+                  )}
+                </section>
               </div>
-              {initialLoad ? <div className={management.empty} role="status">Loading transactions...</div>
-                : loadError ? <div className={management.empty} role="alert"><strong>Unable to load your transactions</strong><Button variant="outline" onClick={() => void loadData()}>Try again</Button></div>
-                  : filteredPayments.length === 0 ? <div className={management.empty}><Search aria-hidden="true" /><strong>No transactions found</strong><p>Payment activity will appear here. Adjust your filters to see other records.</p></div>
-                    : <><div className={management.tableScroll}><table className={management.table}>
-                      <thead><tr><th>Date</th><th>Tenant</th><th>Unit</th><th>Method</th><th>Amount</th><th>Status</th><th>Reference No.</th><th>Actions</th></tr></thead>
-                      <tbody>{visibleFinancialPayments.map((payment) => {
-                        const unit = units.find((item) => item.id === payment.unitId);
-                        return <tr key={payment.id}>
-                          <td className="whitespace-nowrap">{formatDate(payment.paymentDate)}</td>
-                          <td><span className={management.tenantCell}><span className={management.initials}>{getInitials(payment.tenantName)}</span>{payment.tenantName}</span></td>
-                          <td className="whitespace-nowrap">{unit ? `Unit ${unit.unitNumber}` : payment.unitId || "–"}</td>
-                          <td>
-                            <span
-                              className={cn(
-                                "inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider",
-                                payment.paymentMethod === "cash"
-                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                  : "bg-blue-50 text-blue-700 border border-blue-200"
-                              )}
-                            >
-                              {payment.paymentMethod === "cash" ? "Cash" : "GCash"}
-                            </span>
-                          </td>
-                          <td className="whitespace-nowrap tabular-nums">{formatCurrency(payment.amountPaid)}</td>
-                          <td><PaymentStatus status={payment.status} /></td><td className="max-w-44 truncate" title={payment.id}>{payment.id}</td>
-                          <td><span className={management.actions}>
-                            {payment.receiptUrl && <Button size="sm" variant="outline" onClick={() => setViewingReceipt(payment)}>Receipt</Button>}
-                            {payment.status === "pending" && (
-                              <Button
-                                size="sm"
-                                disabled={confirmingPaymentId === payment.id}
-                                onClick={async () => {
-                                  setConfirmingPaymentId(payment.id);
-                                  try {
-                                    const updated = await verifyPayment(payment, user?.id || "", "paid");
-                                    if (updated) {
-                                      setPayments((current) => current.map((item) => item.id === payment.id ? updated : item));
-                                      toast.success("Payment confirmed");
-                                      window.dispatchEvent(new Event("payment-confirmed"));
-                                    } else {
-                                      toast.error("Unable to confirm this payment");
-                                    }
-                                  } catch {
-                                    toast.error("Unable to confirm this payment");
-                                  } finally {
-                                    setConfirmingPaymentId(null);
-                                  }
-                                }}
-                              >
-                                {confirmingPaymentId === payment.id ? (
-                                  <><Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />Confirming...</>
-                                ) : (
-                                  "Confirm"
-                                )}
-                              </Button>
-                            )}
-                            {!payment.receiptUrl && payment.status !== "pending" && <span>–</span>}
-                          </span></td>
-                        </tr>;
-                      })}</tbody>
-                    </table></div><ManagementPagination page={currentFinancialPage} total={filteredPayments.length} noun="transactions" onPageChange={setFinancialPage} /></>}
-            </section>}
+            )}
 
             {financialView === "approvals" && (
               <Card className="overflow-hidden border-border/80 bg-surface">
@@ -4626,6 +5401,8 @@ export default function OwnerDashboard() {
         <CreateTenantModal
           isOpen={showCreateTenantModal}
           onClose={() => setShowCreateTenantModal(false)}
+          properties={properties}
+          units={units}
           onSubmit={async (formData) => {
             await handleCreateTenant(formData);
           }}

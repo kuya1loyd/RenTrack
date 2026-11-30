@@ -626,7 +626,19 @@ WHERE m.status = 'approved' AND m.unit_id IS NOT NULL AND NOT EXISTS (SELECT 1 F
               EXECUTE 'ALTER TABLE units DROP CONSTRAINT IF EXISTS ' || quote_ident(r.conname);
             END LOOP;
           END $$;
-          ALTER TABLE units ADD CONSTRAINT units_type_check CHECK (type IN ('condo', 'dorm', 'hotel', 'studio', 'apartment'));
+          ALTER TABLE units ADD CONSTRAINT units_type_check CHECK (type IN ('condo', 'dorm', 'hotel', 'studio', 'apartment', 'house', 'residential', 'villa'));
+          DO $$
+          DECLARE r RECORD;
+          BEGIN
+            FOR r IN (
+              SELECT conname
+              FROM pg_constraint
+              WHERE conrelid = 'tenants'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%status%'
+            ) LOOP
+              EXECUTE 'ALTER TABLE tenants DROP CONSTRAINT IF EXISTS ' || quote_ident(r.conname);
+            END LOOP;
+          END $$;
+          ALTER TABLE tenants ADD CONSTRAINT tenants_status_check CHECK (status IN ('active', 'inactive', 'archived'));
           NOTIFY pgrst, 'reload schema';
         `
       });
@@ -1855,6 +1867,12 @@ export async function getTenants() {
     }
   } catch {}
 
+  let moveOutsList: any[] = [];
+  try {
+    const { data: mo } = await getAdminSupabase().from("move_out_requests").select("*");
+    if (mo) moveOutsList = mo;
+  } catch {}
+
   const matchedTenantIds = new Set<string>();
   const results: any[] = [];
 
@@ -1872,7 +1890,21 @@ export async function getTenants() {
       matchingTenants.find((t: any) => t.id === u.id) ||
       matchingTenants[0];
 
-    const hasAssignmentTarget = Boolean(tr?.unit_id || tr?.property_name || tr?.unit_number);
+    const mo = moveOutsList.find((m: any) => m.tenant_id === u.id || (tr && m.tenant_id === tr.id));
+    let moveOutDate = mo?.move_out_date || mo?.reviewed_at;
+    if (mo?.reason) {
+      const match = String(mo.reason).match(/Desired Move-Out Date:\s*([0-9]{4}-[0-9]{2}-[0-9]{2})/i);
+      if (match && match[1]) moveOutDate = match[1];
+    }
+
+    const propName = tr?.property_name || mo?.property_name || "";
+    const unitNum = tr?.unit_number || mo?.unit_number || "";
+    const rentAmt = tr?.rent_amount || mo?.rent_amount || 0;
+    const endDate = tr?.contract_end || moveOutDate || "";
+    const tenantStatus = tr?.status || "active";
+    const isTenantActive = tenantStatus === "active";
+
+    const hasAssignmentTarget = Boolean(tr?.unit_id || propName || unitNum);
     const assignedAgent = tr?.assigned_agent_id || tr?.agent_id || (hasAssignmentTarget ? fallbackAgentId : "");
     results.push({
       id: u.id,
@@ -1884,25 +1916,39 @@ export async function getTenants() {
       emergencyContact: tr?.emergency_contact || "",
       emergencyPhone: tr?.emergency_phone || "",
       unitId: tr?.unit_id || "",
-      propertyName: tr?.property_name || "",
-      unitNumber: tr?.unit_number || "",
+      propertyName: propName,
+      unitNumber: unitNum,
       contractStart: tr?.contract_start || "",
-      contractEnd: tr?.contract_end || "",
-      rentAmount: tr?.rent_amount || 0,
-      status: tr?.status || "active",
+      contractEnd: endDate,
+      rentAmount: rentAmt,
+      status: tenantStatus,
       createdBy: tr?.created_by || u.created_by || "",
       createdAt: u.created_at || tr?.created_at,
       avatarUrl: u.avatar_url,
       idVerificationUrl: u.id_verification_url,
       idVerificationStatus: u.id_verification_status,
-      assignmentStatus: tr?.assignment_status || (hasAssignmentTarget ? "pending" : ""),
+      assignmentStatus: isTenantActive ? (tr?.assignment_status || (hasAssignmentTarget ? "pending" : "")) : "",
       assignedAgentId: assignedAgent,
     });
   }
 
   for (const tr of tenantsList) {
     if (!matchedTenantIds.has(tr.id)) {
-      const hasAssignmentTarget = Boolean(tr.unit_id || tr.property_name || tr.unit_number);
+      const mo = moveOutsList.find((m: any) => m.tenant_id === tr.id);
+      let moveOutDate = mo?.move_out_date || mo?.reviewed_at;
+      if (mo?.reason) {
+        const match = String(mo.reason).match(/Desired Move-Out Date:\s*([0-9]{4}-[0-9]{2}-[0-9]{2})/i);
+        if (match && match[1]) moveOutDate = match[1];
+      }
+
+      const propName = tr.property_name || mo?.property_name || "";
+      const unitNum = tr.unit_number || mo?.unit_number || "";
+      const rentAmt = tr.rent_amount || mo?.rent_amount || 0;
+      const endDate = tr.contract_end || moveOutDate || "";
+      const tenantStatus = tr.status || "active";
+      const isTenantActive = tenantStatus === "active";
+
+      const hasAssignmentTarget = Boolean(tr.unit_id || propName || unitNum);
       results.push({
         id: tr.id,
         name: tr.name,
@@ -1913,18 +1959,18 @@ export async function getTenants() {
         emergencyContact: tr.emergency_contact || "",
         emergencyPhone: tr.emergency_phone || "",
         unitId: tr.unit_id || "",
-        propertyName: tr.property_name || "",
-        unitNumber: tr.unit_number || "",
+        propertyName: propName,
+        unitNumber: unitNum,
         contractStart: tr.contract_start || "",
-        contractEnd: tr.contract_end || "",
-        rentAmount: tr.rent_amount || 0,
-        status: tr.status || "active",
+        contractEnd: endDate,
+        rentAmount: rentAmt,
+        status: tenantStatus,
         createdBy: tr.created_by || "",
         createdAt: tr.created_at,
         avatarUrl: null,
         idVerificationUrl: null,
         idVerificationStatus: null,
-        assignmentStatus: tr.assignment_status || (hasAssignmentTarget ? "pending" : ""),
+        assignmentStatus: isTenantActive ? (tr.assignment_status || (hasAssignmentTarget ? "pending" : "")) : "",
         assignedAgentId: tr.assigned_agent_id || tr.agent_id || (hasAssignmentTarget ? fallbackAgentId : ""),
       });
     }

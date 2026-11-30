@@ -23,6 +23,7 @@ import {
   Share2,
   Users,
   MessageCircle,
+  ExternalLink,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { getProperties, getUnits, Property, Unit, safeParseJson } from "@/lib/data";
@@ -194,10 +195,6 @@ export default function TenantPropertiesPage() {
   const filteredAndSortedProperties = useMemo(() => {
     const list = properties.filter((p) => {
       const pType = (p.type || "").toLowerCase();
-      if (["condominium", "condo", "building"].includes(pType) && !isAssignedProperty(p)) {
-        return false;
-      }
-
       const propertyUnits = units.filter((u) => u.propertyId === p.id);
 
       const matchesSearch =
@@ -715,47 +712,107 @@ export default function TenantPropertiesPage() {
                       </span>
                     )}
                   </div>
-                  <p className="flex items-center gap-1 text-xs text-slate-500 mt-1">
-                    <MapPin className="h-3.5 w-3.5 text-slate-400" />
-                    <span>{selectedProperty.location}</span>
-                  </p>
+                  <div className="flex items-center justify-between gap-3 mt-1">
+                    <p className="flex items-center gap-1 text-xs text-slate-500">
+                      <MapPin className="h-3.5 w-3.5 text-blue-600" />
+                      <span>{selectedProperty.location}</span>
+                    </p>
+                    <Link
+                      href={`/dashboard/tenant/map?propertyId=${selectedProperty.id}`}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline shrink-0"
+                    >
+                      <span>View on Map</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </Link>
+                  </div>
                 </div>
 
-                {/* Unit Selector inside Modal */}
+                {/* Unit Selector & Data inside Modal */}
                 {(() => {
                   const propertyUnits = units.filter((u) => u.propertyId === selectedProperty.id);
                   if (propertyUnits.length === 0) return null;
                   const defaultUnit = propertyUnits.find(isMyUnit) || propertyUnits.find((u) => u.status === "vacant") || propertyUnits[0];
                   const currentUnitId = selectedUnitByProperty[selectedProperty.id] || defaultUnit?.id;
+                  const currentUnit = propertyUnits.find((u) => u.id === currentUnitId) || defaultUnit;
                   return (
-                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <label className="text-[11px] text-slate-600 uppercase font-semibold flex items-center gap-1 mb-1.5">
-                        <Home className="h-3.5 w-3.5 text-slate-400" />
-                        Selected Unit
-                      </label>
-                      <div className="relative">
-                        <select
-                          value={currentUnitId || ""}
-                          onChange={(e) => {
-                            setSelectedUnitByProperty((prev) => ({
-                              ...prev,
-                              [selectedProperty.id]: e.target.value,
-                            }));
-                          }}
-                          className="w-full h-10 pl-3 pr-8 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500 cursor-pointer appearance-none"
-                        >
-                          {propertyUnits.map((u) => {
-                            const isAssigned = isMyUnit(u);
-                            return (
-                              <option key={u.id} value={u.id}>
-                                Unit {u.unitNumber} {u.floor ? `(Floor ${u.floor})` : ""} — {formatCurrency(u.rentAmount)}
-                                {isAssigned ? " • Your Home" : u.status === "vacant" ? " • Available" : " • Occupied"}
-                              </option>
-                            );
-                          })}
-                        </select>
-                        <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+                    <div className="space-y-3">
+                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                        <label className="text-[11px] text-slate-600 uppercase font-semibold flex items-center justify-between gap-1 mb-1.5">
+                          <span className="flex items-center gap-1">
+                            <Home className="h-3.5 w-3.5 text-slate-400" />
+                            Select Unit to View
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-normal">
+                            {propertyUnits.length} total units
+                          </span>
+                        </label>
+                        <div className="relative">
+                          <select
+                            value={currentUnitId || ""}
+                            onChange={(e) => {
+                              setSelectedUnitByProperty((prev) => ({
+                                ...prev,
+                                [selectedProperty.id]: e.target.value,
+                              }));
+                            }}
+                            className="w-full h-10 pl-3 pr-8 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500 cursor-pointer appearance-none"
+                          >
+                            {propertyUnits.map((u) => {
+                              const isAssigned = isMyUnit(u);
+                              return (
+                                <option key={u.id} value={u.id}>
+                                  Unit {u.unitNumber} {u.floor ? `(Floor ${u.floor})` : ""} — {formatCurrency(u.rentAmount)}
+                                  {isAssigned ? " • Your Home" : u.status === "vacant" ? " • Available" : " • Occupied"}
+                                </option>
+                              );
+                            })}
+                          </select>
+                          <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+                        </div>
                       </div>
+
+                      {/* Selected Unit Details Box */}
+                      {currentUnit && (
+                        <div className="p-3.5 rounded-xl bg-blue-50/40 border border-blue-200/80 text-xs space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-slate-900 text-sm">
+                              Unit {currentUnit.unitNumber} {currentUnit.floor ? `• Floor ${currentUnit.floor}` : ""}
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              currentUnit.status === "vacant"
+                                ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                : "bg-slate-100 text-slate-600 border border-slate-200"
+                            }`}>
+                              {isMyUnit(currentUnit) ? "Your Active Unit" : currentUnit.status === "vacant" ? "Available for Rent" : "Occupied"}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600">
+                            <div>
+                              <span className="text-slate-400">Monthly Rent: </span>
+                              <strong className="text-slate-900 font-bold">{formatCurrency(currentUnit.rentAmount)}</strong>
+                            </div>
+                            {currentUnit.type && (
+                              <div>
+                                <span className="text-slate-400">Unit Type: </span>
+                                <strong className="text-slate-800 capitalize">{currentUnit.type}</strong>
+                              </div>
+                            )}
+                            {currentUnit.bedrooms !== undefined && (
+                              <div>
+                                <span className="text-slate-400">Bedrooms: </span>
+                                <strong className="text-slate-800">{currentUnit.bedrooms || 1} Bed</strong>
+                              </div>
+                            )}
+                            {currentUnit.bathrooms !== undefined && (
+                              <div>
+                                <span className="text-slate-400">Bathrooms: </span>
+                                <strong className="text-slate-800">{currentUnit.bathrooms || 1} Bath</strong>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })()}

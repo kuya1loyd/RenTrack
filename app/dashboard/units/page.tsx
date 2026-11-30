@@ -354,16 +354,17 @@ export default function UnitsPage() {
         </div>
       </div>
 
-      <section aria-label="Unit portfolio metrics" className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+      <section aria-label="Unit portfolio metrics" className="grid grid-cols-2 gap-2 sm:grid-cols-5 sm:gap-3">
         {[
           { label: "Total units", value: units.length, tone: "text-blue-700 bg-blue-50" },
           { label: "Available", value: units.filter((unit) => unit.status === "vacant").length, tone: "text-emerald-700 bg-emerald-50" },
           { label: "Occupied", value: units.filter((unit) => unit.status === "occupied").length, tone: "text-slate-700 bg-slate-100" },
           { label: "Maintenance", value: units.filter((unit) => unit.status === "maintenance").length, tone: "text-amber-700 bg-amber-50" },
+          { label: "Monthly Revenue", value: formatCurrency(units.reduce((sum, u) => sum + (Number(u.rentAmount) || 0), 0)), tone: "text-cyan-700 bg-cyan-50" },
         ].map((metric) => (
           <div key={metric.label} className="rounded-lg border border-[#dce8f5] bg-white px-3 py-2.5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:px-4">
             <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">{metric.label}</p>
-            <p className={cn("mt-1 inline-flex min-w-8 items-center justify-center rounded-md px-2 py-0.5 text-lg font-bold tabular-nums", metric.tone)}>{metric.value}</p>
+            <p className={cn("mt-1 inline-flex min-w-8 items-center justify-center rounded-md px-2 py-0.5 text-base sm:text-lg font-bold tabular-nums", metric.tone)}>{metric.value}</p>
           </div>
         ))}
       </section>

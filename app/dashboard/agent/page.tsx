@@ -8,7 +8,7 @@ import {
   CreditCard, FileText, Send, Download,
   CheckCircle2, Mail, User,
   Search, Plus, X, Users, ChevronDown, XCircle, Building2, RotateCcw, Phone,
-  Copy, MapPin, MoreHorizontal, Camera, DoorOpen,
+  Copy, MapPin, MapPinned, MoreHorizontal, Camera, DoorOpen,
 } from "lucide-react";
 import PropertyLocationMap from "@/components/property-location-map-loader";
 import { Button } from "@/components/ui/button";
@@ -79,9 +79,9 @@ function searchableInquiryText(inquiry: ChatInquiry) {
 
 const flowSteps: { key: Step; label: string; icon: React.ElementType }[] = [
   { key: "overview", label: "Dashboard", icon: LayoutDashboard },
-  { key: "map", label: "Property Map", icon: Home },
-  { key: "properties", label: "Properties", icon: Building2 },
-  { key: "units", label: "Condo Units", icon: Home },
+  { key: "map", label: "Property Map", icon: MapPinned },
+  { key: "properties", label: "Housing Properties", icon: Home },
+  { key: "units", label: "Condo Units", icon: DoorOpen },
   { key: "tenants", label: "Tenants", icon: Users },
   { key: "payments", label: "Payments", icon: CreditCard },
   { key: "contracts", label: "Contracts", icon: FileText },
@@ -577,10 +577,17 @@ export default function AgentDashboard() {
   const maxMonthlyPayments = Math.max(1, ...monthlyPayments.map((month) => month.count));
   const normalizedUnitSearch = unitSearch.trim().toLowerCase();
   const condoUnits = units.filter((unit) => {
-    const isHouse = ["house", "villa", "residential"].includes((unit.type || "").toLowerCase());
+    const isHouse =
+      ["house", "villa", "residential"].includes((unit.type || "").toLowerCase()) ||
+      /house|villa|camella|home/i.test(unit.name || "") ||
+      /house/i.test(unit.unitNumber || "");
     if (isHouse) return false;
     const property = properties.find((p) => p.id === unit.propertyId);
-    if (property && ["house", "villa", "residential"].includes((property.type || "").toLowerCase())) {
+    if (
+      property &&
+      (["house", "villa", "residential"].includes((property.type || "").toLowerCase()) ||
+        /house|villa|camella|home/i.test(property.name || ""))
+    ) {
       return false;
     }
     return true;
@@ -597,11 +604,12 @@ export default function AgentDashboard() {
     return searchMatches && statusMatches && propertyMatches;
   }).map((unit) => {
     const unitLocation = [unit.address, unit.city, unit.province].filter(Boolean).join(", ");
+    const isHouse = (unit.type || "").toLowerCase() === "house" || (unit.type || "").toLowerCase() === "residential" || /house|villa|camella|home/i.test(unit.name || "") || /house/i.test(unit.unitNumber || "");
     const property = properties.find((p) => p.id === unit.propertyId) || {
       id: unit.propertyId || "independent",
-      name: unit.name || (unit as any).propertyName || "Condominium Unit",
-      location: unitLocation || "Condominium Unit",
-      type: "condominium",
+      name: unit.name || (unit as any).propertyName || (isHouse ? "Residential House" : "Condominium Unit"),
+      location: unitLocation || (isHouse ? "Residential House" : "Condominium Unit"),
+      type: isHouse ? "house" : "condominium",
       units: 1,
       monthlyRevenue: unit.rentAmount || 0,
       imageUrls: unit.imageUrls || (unit.imageUrl ? [unit.imageUrl] : []),
@@ -609,10 +617,22 @@ export default function AgentDashboard() {
     } as Property;
     return { property, unit };
   });
+
+  const housingProperties = properties.filter((property) => {
+    const type = (property.type || "").toLowerCase();
+    const isCondo = ["condominium", "tower", "building"].includes(type) || /condo|tower|bleu|aeon/i.test(property.name);
+    return !isCondo;
+  });
+
   const normalizedPropertySearch = propertySearch.trim().toLowerCase();
-  const filteredPropertiesList = properties.filter((property) => {
+  const filteredPropertiesList = housingProperties.filter((property) => {
     const searchMatches = !normalizedPropertySearch || `${property.name} ${property.location}`.toLowerCase().includes(normalizedPropertySearch);
-    const typeMatches = propertyTypeFilter === "all" || property.type === propertyTypeFilter;
+    const type = (property.type || "").toLowerCase();
+    const typeMatches =
+      propertyTypeFilter === "all" ||
+      (propertyTypeFilter === "house"
+        ? type === "house" || type === "residential" || !["condominium", "tower", "building"].includes(type)
+        : type === propertyTypeFilter.toLowerCase());
     const statusMatches =
       propertyStatusFilter === "all"
         ? true
@@ -1239,7 +1259,8 @@ export default function AgentDashboard() {
                         <tbody className="divide-y divide-slate-100">
                           {units.slice(0, 6).map((unit) => {
                             const property = properties.find((item) => item.id === unit.propertyId);
-                            const condoTitle = unit.name || property?.name || "Condominium Unit";
+                            const isHouse = (unit.type || "").toLowerCase() === "house" || (property?.type || "").toLowerCase() === "house" || /house|villa|camella|home/i.test(unit.name || property?.name || "") || /house/i.test(unit.unitNumber || "");
+                            const condoTitle = unit.name || property?.name || (isHouse ? "Residential House" : "Condominium Unit");
                             const condoLoc = [unit.address, unit.city, unit.province].filter(Boolean).join(", ") || property?.location || "";
                             const unitImgs = unit.imageUrls?.length ? unit.imageUrls : unit.imageUrl ? [unit.imageUrl] : property?.imageUrls?.length ? property.imageUrls : property?.imageUrl ? [property.imageUrl] : [];
                             const propImgs = property?.imageUrls?.length ? property.imageUrls : property?.imageUrl ? [property.imageUrl] : unitImgs;
@@ -1299,7 +1320,8 @@ export default function AgentDashboard() {
                     <div className="divide-y divide-slate-100 md:hidden">
                       {units.slice(0, 6).map((unit) => {
                         const property = properties.find((item) => item.id === unit.propertyId);
-                        const condoTitle = unit.name || property?.name || "Condominium Unit";
+                        const isHouse = (unit.type || "").toLowerCase() === "house" || (property?.type || "").toLowerCase() === "house" || /house|villa|camella|home/i.test(unit.name || property?.name || "") || /house/i.test(unit.unitNumber || "");
+                        const condoTitle = unit.name || property?.name || (isHouse ? "Residential House" : "Condominium Unit");
                         const condoLoc = [unit.address, unit.city, unit.province].filter(Boolean).join(", ") || property?.location || "";
                         const unitImgs = unit.imageUrls?.length ? unit.imageUrls : unit.imageUrl ? [unit.imageUrl] : property?.imageUrls?.length ? property.imageUrls : property?.imageUrl ? [property.imageUrl] : [];
                         const statusClass = unit.status === "occupied"
@@ -1347,20 +1369,20 @@ export default function AgentDashboard() {
               <motion.div initial={reduceMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={cn(management.page, "space-y-6")}>
                 <ManagementBanner
                   category="Property Portfolio"
-                  title="Properties"
-                  description="Browse, filter, and manage registered properties across your portfolio."
-                  icon={Building2}
+                  title="Housing Properties"
+                  description="Browse, filter, and manage standalone houses and residential properties across your portfolio."
+                  icon={Home}
                 />
 
                 <section id="properties-section" className="space-y-4">
                   <div>
                     <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-                      <span>Properties List</span>
+                      <span>Housing Properties</span>
                       <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
                         {filteredPropertiesList.length} {filteredPropertiesList.length === 1 ? "property" : "properties"}
                       </span>
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">Browse, filter, and manage your assigned property portfolio.</p>
+                    <p className="text-xs text-slate-500 mt-0.5">Browse, filter, and manage your assigned residential housing properties.</p>
                   </div>
 
                   {/* Filter Toolbar (exact same design as Owner) */}
@@ -1398,16 +1420,15 @@ export default function AgentDashboard() {
                     </div>
 
                     {/* Bottom Row: Filter Dropdowns & Reset Button */}
-                    <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-gray-100 dark:border-gray-800">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-gray-100 dark:border-gray-800">
                       <div className="flex flex-wrap items-center gap-2.5">
                         <AnimatedFilterDropdown
                           label="Property type"
                           value={propertyTypeFilter}
                           onChange={(e) => setPropertyTypeFilter(e.target.value)}
                           options={[
-                            { value: "all", label: "All types" },
-                            { value: "house", label: "Houses" },
-                            { value: "condominium", label: "Condominiums" },
+                            { value: "all", label: "All Properties" },
+                            { value: "house", label: "House / Residential" },
                           ]}
                         />
 
@@ -1431,7 +1452,7 @@ export default function AgentDashboard() {
                           setPropertyTypeFilter("all");
                           setPropertyStatusFilter("all");
                         }}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-50/60 dark:border-blue-900/40 dark:bg-gray-800 dark:text-blue-400 dark:hover:bg-blue-950/30 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-50/60 dark:border-blue-900/40 dark:bg-gray-800 dark:text-blue-400 dark:hover:bg-blue-950/30 cursor-pointer shrink-0 self-start sm:self-auto"
                       >
                         <RotateCcw className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
                         Reset
@@ -1570,7 +1591,7 @@ export default function AgentDashboard() {
                                         ) : (
                                           <div className="flex items-center gap-1.5">
                                             <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-50 text-slate-600 border border-slate-200">
-                                              Single Dwelling
+                                              Single House
                                             </span>
                                             <Button
                                               size="sm"
@@ -1616,48 +1637,96 @@ export default function AgentDashboard() {
                   title="Condo Units"
                   description="Browse and manage all available condominium units across your assigned properties."
                 />
-                <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-white shadow-2xs">
-                  <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
-                    <div className="relative min-w-[220px] flex-1 max-w-sm">
-                      <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                      <input
+                {/* Filter Toolbar (exact same design as Housing Properties) */}
+                <div className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-xs dark:border-gray-800 dark:bg-gray-900">
+                  {/* Top Row: Search Input & Action Buttons */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="relative flex-1">
+                      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                      <Input
                         type="search"
                         value={unitSearch}
                         onChange={(event) => setUnitSearch(event.target.value)}
                         placeholder="Search by unit number, condo name, or location..."
                         aria-label="Search properties or units"
-                        className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/50 pl-10 pr-3 text-xs text-slate-800 placeholder:text-slate-400 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+                        className="h-10 w-full rounded-xl border-gray-200 bg-white pl-10 text-sm focus:border-blue-500 dark:border-gray-700 dark:bg-gray-800"
+                      />
+                      {unitSearch && (
+                        <button
+                          onClick={() => setUnitSearch("")}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-gray-400 hover:text-gray-600 cursor-pointer"
+                        >
+                          <XCircle className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={downloadUnitsExport}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-all hover:bg-blue-700 active:scale-95 cursor-pointer"
+                      >
+                        <Download className="h-4 w-4" />
+                        Export
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!isAgentVerified) {
+                            toast.error("ID Verification Required: You must be verified by the owner before you can assign tenants.");
+                            return;
+                          }
+                          setSelectedUnit(null);
+                          setSelectedProperty(null);
+                          setSelectedTenant(null);
+                          setShowAssignModal(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-all hover:bg-blue-700 active:scale-95 cursor-pointer"
+                      >
+                        <UserPlus className="h-4 w-4" />
+                        Assign Tenant
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Bottom Row: Filter Dropdowns & Reset Button */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-gray-100 dark:border-gray-800">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <AnimatedFilterDropdown
+                        label="Condominium"
+                        value={unitPropertyFilter}
+                        onChange={(event) => setUnitPropertyFilter(event.target.value)}
+                        options={[
+                          { value: "all", label: "All condominiums" },
+                          ...properties
+                            .filter((p) => {
+                              const isHouse = (p.type || "").toLowerCase() === "house" || (p.type || "").toLowerCase() === "residential" || /house|villa|camella|home/i.test(p.name);
+                              if (isHouse) return false;
+                              return p.type === "condominium" || p.type === "building" || p.type === "tower" || /condo|tower|bleu|aeon/i.test(p.name);
+                            })
+                            .map((property) => ({ value: property.id, label: property.name })),
+                          ...Array.from(new Set(
+                            condoUnits
+                              .filter((u) => !u.propertyId && u.name && u.name.trim())
+                              .map((u) => u.name!.trim())
+                          )).map((name) => ({ value: name, label: name })),
+                        ]}
+                      />
+
+                      <AnimatedFilterDropdown
+                        label="Status"
+                        value={unitStatusFilter}
+                        onChange={(event) => setUnitStatusFilter(event.target.value)}
+                        options={[
+                          { value: "all", label: "All Status" },
+                          { value: "vacant", label: "Available" },
+                          { value: "occupied", label: "Occupied" },
+                          { value: "maintenance", label: "Under Maintenance" },
+                        ]}
                       />
                     </div>
-                    <AnimatedFilterDropdown
-                      label="Condominium"
-                      value={unitPropertyFilter}
-                      onChange={(event) => setUnitPropertyFilter(event.target.value)}
-                      options={[
-                        { value: "all", label: "All condominiums" },
-                        ...properties
-                          .filter((p) => p.type === "condominium" || p.type === "building" || units.some((u) => u.propertyId === p.id))
-                          .map((property) => ({ value: property.id, label: property.name })),
-                        ...Array.from(new Set(
-                          condoUnits
-                            .filter((u) => !u.propertyId && u.name && u.name.trim())
-                            .map((u) => u.name!.trim())
-                        )).map((name) => ({ value: name, label: name })),
-                      ]}
-                    />
-                    <AnimatedFilterDropdown
-                      label="Status"
-                      value={unitStatusFilter}
-                      onChange={(event) => setUnitStatusFilter(event.target.value)}
-                      options={[
-                        { value: "all", label: "All Status" },
-                        { value: "vacant", label: "Available" },
-                        { value: "occupied", label: "Occupied" },
-                        { value: "maintenance", label: "Under Maintenance" },
-                      ]}
-                    />
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0 ml-auto">
+
                     <button
                       type="button"
                       onClick={() => {
@@ -1666,34 +1735,11 @@ export default function AgentDashboard() {
                         setUnitPropertyFilter("all");
                         setUnitTypeFilter("all");
                       }}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 cursor-pointer shadow-2xs"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-50/60 dark:border-blue-900/40 dark:bg-gray-800 dark:text-blue-400 dark:hover:bg-blue-950/30 cursor-pointer shrink-0 self-start sm:self-auto"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" />
+                      <RotateCcw className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
                       Reset
                     </button>
-                    <Button
-                      onClick={downloadUnitsExport}
-                      className="h-9 gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3 shadow-2xs cursor-pointer"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Export
-                    </Button>
-                    <Button
-                      onClick={() => {
-                        if (!isAgentVerified) {
-                          toast.error("ID Verification Required: You must be verified by the owner before you can assign tenants.");
-                          return;
-                        }
-                        setSelectedUnit(null);
-                        setSelectedProperty(null);
-                        setSelectedTenant(null);
-                        setShowAssignModal(true);
-                      }}
-                      className="h-9 gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 shadow-2xs cursor-pointer"
-                    >
-                      <UserPlus className="h-3.5 w-3.5" />
-                      Assign Tenant
-                    </Button>
                   </div>
                 </div>
                 <UnitMetrics total={unitCounts.total} available={unitCounts.available} occupied={unitCounts.occupied} maintenance={unitCounts.maintenance} />

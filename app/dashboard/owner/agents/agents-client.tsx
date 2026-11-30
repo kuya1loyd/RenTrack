@@ -217,7 +217,7 @@ export default function OwnerAgentsPage() {
         const agentTenantIds = new Set(agentAssistedList.map((t) => t.id).concat(Array.from(agentUnitIds)));
         const agentPayments = payments.filter((payment) => (agentTenantIds.has(payment.tenantId) || agentUnitIds.has(payment.unitId)));
         const collectedPayments = agentPayments
-          .filter((payment) => payment.status === "paid")
+          .filter((payment) => payment.status === "paid" || payment.status === "partial")
           .sort((left, right) => right.paymentDate.localeCompare(left.paymentDate))
           .map((payment) => {
             const unit = unitsById.get(payment.unitId);
@@ -1406,6 +1406,7 @@ export default function OwnerAgentsPage() {
                                   )}
                                   <DropdownMenuItem onSelect={() => handleEditAgent(agent)} icon={<Pencil className="h-4 w-4" />}>Edit</DropdownMenuItem>
                                   <DropdownMenuItem onSelect={() => handleOpenMessage(agent)} icon={<MessageSquare className="h-4 w-4" />}>Message</DropdownMenuItem>
+                                  <DropdownMenuItem onSelect={() => { window.location.hash = "contracts"; }} icon={<FileText className="h-4 w-4" />}>Send Contract</DropdownMenuItem>
                                   <DropdownMenuItem onSelect={() => setDeleteAgent(agent)} icon={<Trash2 className="h-4 w-4 text-red-500" />} className="text-red-600 hover:bg-red-50">Delete</DropdownMenuItem>
                                 </DropdownMenuContent>
                               </DropdownMenu>

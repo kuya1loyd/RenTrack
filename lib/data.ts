@@ -152,6 +152,8 @@ export interface Unit {
   createdBy?: string;
   amenities?: string[];
   features?: string[];
+  bedrooms?: number;
+  bathrooms?: number;
 }
 
 export interface TenantRecord {

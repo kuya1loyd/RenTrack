@@ -9,11 +9,12 @@ const CONTRACT_MIME_TYPES = new Set([
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ]);
 
-function mapContract(row: any) {
+function mapContract(row: any, agentNameMap?: Map<string, string>) {
   return {
     id: row.id,
     ownerId: row.owner_id,
     agentId: row.agent_id || undefined,
+    agentName: (row.agent_id && agentNameMap?.get(row.agent_id)) || undefined,
     propertyId: row.property_id,
     propertyName: row.property_name,
     tenantId: row.tenant_id || undefined,
@@ -202,7 +203,21 @@ export async function GET(request: NextRequest) {
 
     const { data, error } = await query;
     if (error) throw error;
-    return NextResponse.json({ success: true, contracts: (data || []).map(mapContract) });
+
+    const agentIds = Array.from(new Set((data || []).map((r: any) => r.agent_id).filter(Boolean)));
+    const agentNameMap = new Map<string, string>();
+    if (agentIds.length > 0) {
+      const { data: agentUsers } = await admin
+        .schema("public")
+        .from("users")
+        .select("id, name")
+        .in("id", agentIds);
+      (agentUsers || []).forEach((u: any) => {
+        if (u.id && u.name) agentNameMap.set(u.id, u.name);
+      });
+    }
+
+    return NextResponse.json({ success: true, contracts: (data || []).map((row: any) => mapContract(row, agentNameMap)) });
   } catch (error) {
     console.error("Get rental contracts error:", error);
     const message = error instanceof Error
@@ -430,7 +445,13 @@ export async function POST(request: NextRequest) {
       await notify(result.data.owner_id, "owner", "Contract issued", `${auth.user.name} issued contract “${result.data.title}” for ${result.data.property_name}.`, "contract");
     }
 
-    return NextResponse.json({ success: true, contract: mapContract(result.data) }, { status: contractId ? 200 : 201 });
+    let agentName: string | undefined = undefined;
+    if (result.data.agent_id) {
+      const { data: aUser } = await admin.schema("public").from("users").select("name").eq("id", result.data.agent_id).maybeSingle();
+      if (aUser?.name) agentName = aUser.name;
+    }
+
+    return NextResponse.json({ success: true, contract: mapContract(result.data, agentName ? new Map([[result.data.agent_id, agentName]]) : undefined) }, { status: contractId ? 200 : 201 });
   } catch (error) {
     if (uploadedId) await deleteUpload(uploadedId).catch(() => undefined);
     console.error("Save rental contract error:", error);
@@ -493,7 +514,12 @@ export async function PATCH(request: NextRequest) {
       if (tenantTargetUserId && tenantTargetUserId !== auth.userId) {
         await notify(tenantTargetUserId, "tenant", "Rental contract received", `${auth.user.name} sent “${data.title}” for ${data.property_name}.`, "contract");
       }
-      return NextResponse.json({ success: true, contract: mapContract(data) });
+      let agentName: string | undefined = undefined;
+      if (data.agent_id) {
+        const { data: aUser } = await admin.schema("public").from("users").select("name").eq("id", data.agent_id).maybeSingle();
+        if (aUser?.name) agentName = aUser.name;
+      }
+      return NextResponse.json({ success: true, contract: mapContract(data, agentName ? new Map([[data.agent_id, agentName]]) : undefined) });
     }
 
     const lookupQuery = admin.from("rental_contracts").select("*").eq("id", id);
@@ -512,7 +538,12 @@ export async function PATCH(request: NextRequest) {
     if (data.agent_id && data.agent_id !== auth.userId) {
       await notify(data.agent_id, "agent", "Contract request declined", `Your request for ${data.tenant_name || "a tenant"} at ${data.property_name} was declined.`, "contract");
     }
-    return NextResponse.json({ success: true, contract: mapContract(data) });
+    let patchAgentName: string | undefined = undefined;
+    if (data.agent_id) {
+      const { data: aUser } = await admin.schema("public").from("users").select("name").eq("id", data.agent_id).maybeSingle();
+      if (aUser?.name) patchAgentName = aUser.name;
+    }
+    return NextResponse.json({ success: true, contract: mapContract(data, patchAgentName ? new Map([[data.agent_id, patchAgentName]]) : undefined) });
   } catch (error) {
     console.error("Update rental contract error:", error);
     return NextResponse.json({ success: false, error: "Could not update the contract request" }, { status: 500 });

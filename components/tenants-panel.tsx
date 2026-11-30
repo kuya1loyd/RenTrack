@@ -4,7 +4,7 @@ import { useState, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Users, UserPlus, Mail, Phone, MapPin, Eye, Trash2,
-  MessageSquare, Pencil, Shield, ShieldOff, Search,
+  MessageSquare, Pencil, Search,
   Copy, MoreHorizontal, ChevronDown, Check, Building2,
   CalendarDays, User, Home, AlertTriangle, X, CheckCircle2, Clock
 } from "lucide-react";
@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { TenantRecord, Property, Unit, updateTenantStatus, safeParseJson } from "@/lib/data";
+import { TenantRecord, Property, Unit, safeParseJson } from "@/lib/data";
 import { formatCurrency, formatDate, getInitials, formatDisplayId } from "@/lib/utils";
 import { toast } from "sonner";
 import { ManagementBanner } from "@/components/management-panel";
@@ -55,7 +55,7 @@ export default function TenantsPanel({
     return tenants.filter((tenant) => {
       if (statusFilter === "active" && tenant.status !== "active") return false;
       if (statusFilter === "inactive" && tenant.status === "active") return false;
-      if (statusFilter === "pending" && tenant.assignmentStatus !== "pending") return false;
+      if (statusFilter === "pending" && (tenant.assignmentStatus !== "pending" || tenant.status !== "active")) return false;
 
       if (!q) return true;
       const haystack = [
@@ -76,27 +76,9 @@ export default function TenantsPanel({
 
   const activeCount = useMemo(() => tenants.filter((t) => t.status === "active").length, [tenants]);
   const inactiveCount = useMemo(() => tenants.filter((t) => t.status !== "active").length, [tenants]);
-  const pendingCount = useMemo(() => tenants.filter((t) => t.assignmentStatus === "pending").length, [tenants]);
+  const pendingCount = useMemo(() => tenants.filter((t) => t.assignmentStatus === "pending" && t.status === "active").length, [tenants]);
 
-  const handleToggleBlock = async (tenant: TenantRecord) => {
-    const isArchived = tenant.status === "archived";
-    const nextStatus = tenant.status === "active" ? "inactive" : "active";
-    try {
-      const res = await updateTenantStatus(tenant.id, nextStatus);
-      if (res) {
-        if (nextStatus === "active") {
-          toast.success(isArchived ? "Tenant restored from archive" : "Tenant account retrieved and reactivated");
-        } else {
-          toast.success("Tenant blocked");
-        }
-        onReload();
-      } else {
-        toast.error("Failed to update tenant status");
-      }
-    } catch {
-      toast.error("Failed to update tenant status");
-    }
-  };
+
 
   const handleOpenEdit = (tenant: TenantRecord) => {
     setEditingTenant(tenant);
@@ -198,7 +180,7 @@ export default function TenantsPanel({
                     : statusFilter === "active"
                     ? `Active tenants (${activeCount})`
                     : statusFilter === "inactive"
-                    ? `Archived / Blocked (${inactiveCount})`
+                    ? `Moved Out / Inactive (${inactiveCount})`
                     : `Pending assignment (${pendingCount})`}
                 </span>
                 <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
@@ -232,7 +214,7 @@ export default function TenantsPanel({
               >
                 <span className="flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-slate-400" />
-                  Archived / Blocked
+                  Moved Out / Inactive
                 </span>
                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
                   {inactiveCount}
@@ -327,7 +309,7 @@ export default function TenantsPanel({
               <tbody className="divide-y divide-slate-100">
                 {filteredTenants.map((tenant) => {
                   const isArchived = tenant.status === "archived";
-                  const isBlocked = tenant.status !== "active";
+                  const isInactive = tenant.status === "inactive" || (tenant.status as string) === "moved_out";
                   const isConfirmed = tenant.assignmentStatus === "confirmed";
                   const isPending = tenant.assignmentStatus === "pending";
 
@@ -341,7 +323,7 @@ export default function TenantsPanel({
                             <span className="absolute -bottom-0.5 -right-0.5 flex h-2.5 w-2.5 items-center justify-center">
                               <span
                                 className={`relative inline-flex h-2 w-2 rounded-full border border-white ${
-                                  isArchived ? "bg-slate-300" : isBlocked ? "bg-red-400" : "bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.8)]"
+                                  isArchived || isInactive ? "bg-slate-400" : "bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.8)]"
                                 }`}
                               />
                             </span>
@@ -466,17 +448,17 @@ export default function TenantsPanel({
                                 ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                                 : tenant.status === "archived"
                                 ? "bg-slate-100 text-slate-600 border border-slate-200"
-                                : "bg-red-50 text-red-700 border border-red-200"
+                                : "bg-slate-100 text-slate-700 border border-slate-200"
                             }`}
                           >
                             <span
                               className={`h-1.5 w-1.5 rounded-full ${
-                                tenant.status === "active" ? "bg-emerald-500" : tenant.status === "archived" ? "bg-slate-400" : "bg-red-500"
+                                tenant.status === "active" ? "bg-emerald-500" : "bg-slate-400"
                               }`}
                             />
-                            {tenant.status === "active" ? "Active" : tenant.status === "archived" ? "Archived" : "Blocked"}
+                            {tenant.status === "active" ? "Active" : tenant.status === "archived" ? "Archived" : "Moved Out"}
                           </span>
-                          {tenant.assignmentStatus && (
+                          {tenant.status === "active" && tenant.assignmentStatus && (
                             <span
                               className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                                 isConfirmed
@@ -532,24 +514,6 @@ export default function TenantsPanel({
                             >
                               <MessageSquare className="h-3.5 w-3.5 text-emerald-500" />
                               <span>Message</span>
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onSelect={() => handleToggleBlock(tenant)}
-                              className={`flex items-center gap-2 text-xs cursor-pointer p-2 rounded-lg ${
-                                tenant.status === "active" ? "text-amber-700 hover:bg-amber-50" : "text-emerald-700 hover:bg-emerald-50"
-                              }`}
-                            >
-                              {tenant.status === "active" ? (
-                                <>
-                                  <ShieldOff className="h-3.5 w-3.5 text-amber-500" />
-                                  <span>Block tenant</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Shield className="h-3.5 w-3.5 text-emerald-500" />
-                                  <span>{tenant.status === "archived" ? "Retrieve / Unarchive tenant" : "Retrieve / Reactivate account"}</span>
-                                </>
-                              )}
                             </DropdownMenuItem>
                             <div className="my-1 border-t border-slate-100" />
                             <DropdownMenuItem
@@ -617,11 +581,15 @@ export default function TenantsPanel({
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-                    <p className="font-semibold text-slate-500 uppercase tracking-wider text-[10px]">Property</p>
+                    <p className="font-semibold text-slate-500 uppercase tracking-wider text-[10px]">
+                      {viewingTenant.status === "active" ? "Property" : "Rented Property"}
+                    </p>
                     <p className="mt-1 font-medium text-slate-800">{viewingTenant.propertyName || "Unassigned"}</p>
                   </div>
                   <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-                    <p className="font-semibold text-slate-500 uppercase tracking-wider text-[10px]">Unit Number</p>
+                    <p className="font-semibold text-slate-500 uppercase tracking-wider text-[10px]">
+                      {viewingTenant.status === "active" ? "Unit Number" : "Rented Unit"}
+                    </p>
                     <p className="mt-1 font-mono font-semibold text-slate-800">{viewingTenant.unitNumber ? `Unit ${viewingTenant.unitNumber}` : "—"}</p>
                   </div>
                 </div>
@@ -636,10 +604,10 @@ export default function TenantsPanel({
                   <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3">
                     <p className="font-semibold text-slate-500 uppercase tracking-wider text-[10px]">Status</p>
                     <Badge
-                      variant={viewingTenant.status === "active" ? "default" : viewingTenant.status === "archived" ? "secondary" : "destructive"}
+                      variant={viewingTenant.status === "active" ? "default" : "secondary"}
                       className="mt-1 text-[10px] uppercase font-bold"
                     >
-                      {viewingTenant.status === "archived" ? "Archived" : viewingTenant.status}
+                      {viewingTenant.status === "active" ? "Active" : viewingTenant.status === "archived" ? "Archived" : "Moved Out"}
                     </Badge>
                   </div>
                 </div>
@@ -650,7 +618,9 @@ export default function TenantsPanel({
                     <p className="mt-1 font-mono text-slate-800">{viewingTenant.contractStart ? formatDate(viewingTenant.contractStart) : "—"}</p>
                   </div>
                   <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-                    <p className="font-semibold text-slate-500 uppercase tracking-wider text-[10px]">Contract End</p>
+                    <p className="font-semibold text-slate-500 uppercase tracking-wider text-[10px]">
+                      {viewingTenant.status === "active" ? "Contract End" : "Move-Out Date"}
+                    </p>
                     <p className="mt-1 font-mono text-slate-800">{viewingTenant.contractEnd ? formatDate(viewingTenant.contractEnd) : "—"}</p>
                   </div>
                 </div>

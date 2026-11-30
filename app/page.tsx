@@ -372,12 +372,21 @@ export default function LandingPage() {
   };
 
   const parseUnitDetails = (unit: any, parentProp?: any) => {
-    const unitLabel = formatUnitNumberLabel(unit?.unitNumber || unit?.unit_number);
     const rawNumber = String(unit?.unitNumber || unit?.unit_number || "").trim().replace(/^(unit\s*#?\s*)+/i, "").trim();
     const condoName = String(unit?.name || unit?.title || parentProp?.name || "").trim();
     const rawAddress = String(unit?.address || "").trim();
-    let towerInfo = String(unit?.tower || "").trim();
-    if (!towerInfo && rawAddress) {
+    const uType = String(unit?.type || parentProp?.type || "").toLowerCase();
+    const isHouse = Boolean(
+      uType === "house" || uType === "residential" || uType === "villa" || uType === "subdivision" ||
+      (parentProp && (parentProp.type === "house" || parentProp.type === "residential")) ||
+      /house|villa|camella|home|subdivision/i.test(condoName) ||
+      /house/i.test(unit?.unitNumber || unit?.unit_number || "")
+    );
+    const unitLabel = isHouse
+      ? (rawNumber ? (/house/i.test(rawNumber) ? rawNumber : `House ${rawNumber}`) : "Residential House")
+      : formatUnitNumberLabel(unit?.unitNumber || unit?.unit_number);
+    let towerInfo = isHouse ? "" : String(unit?.tower || "").trim();
+    if (!towerInfo && rawAddress && !isHouse) {
       const segments = rawAddress.split(",").map((s) => s.trim()).filter(Boolean);
       const towerSeg = segments.find((seg) => /\b(tower\s*[a-z0-9-]+|bldg\.?\s*[a-z0-9-]+|building\s*[a-z0-9-]+|wing\s*[a-z0-9-]+)\b/i.test(seg));
       if (towerSeg && towerSeg.toLowerCase() !== condoName.toLowerCase()) {
@@ -385,7 +394,7 @@ export default function LandingPage() {
       }
     }
     const completeAddress = formatUnitCompleteAddress(unit, parentProp);
-    const hasFloor = unit?.floor !== undefined && unit?.floor !== null && String(unit.floor).trim() !== "" && !isNaN(Number(unit.floor));
+    const hasFloor = !isHouse && unit?.floor !== undefined && unit?.floor !== null && String(unit.floor).trim() !== "" && !isNaN(Number(unit.floor));
     const floorLabel = hasFloor ? `Floor ${unit.floor}` : "";
     const statusRaw = String(unit?.status || "vacant").toLowerCase();
     const isAvailable = statusRaw === "vacant";
@@ -415,7 +424,8 @@ export default function LandingPage() {
       bedrooms,
       bathrooms,
       amenities,
-      unitTypeLabel: "Condominium Unit",
+      isHouse,
+      unitTypeLabel: isHouse ? "Residential House" : "Condominium Unit",
     };
   };
 
@@ -597,14 +607,26 @@ export default function LandingPage() {
   };
 
   const getUnitDisplayType = (u: any, parentProp?: any) => {
-    const raw = String(u?.type || parentProp?.type || "condo").toLowerCase();
-    if (raw === "condo" || raw === "condominium" || !raw) {
+    const raw = String(u?.type || parentProp?.type || "").toLowerCase();
+    const name = String(u?.name || parentProp?.name || "").toLowerCase();
+    const unitNum = String(u?.unitNumber || u?.unit_number || "").toLowerCase();
+
+    const isHouse =
+      raw === "house" ||
+      raw === "residential" ||
+      raw === "villa" ||
+      raw === "subdivision" ||
+      /house|villa|camella|home|subdivision/i.test(name) ||
+      /house/i.test(unitNum);
+
+    if (isHouse) {
       return {
-        badgeUpper: "CONDOMINIUM UNIT",
-        label: "Condominium Unit",
-        isCondo: true,
+        badgeUpper: "RESIDENTIAL HOUSE",
+        label: "Residential House",
+        isCondo: false,
       };
     }
+
     if (raw === "apartment") {
       return {
         badgeUpper: "APARTMENT",
@@ -701,7 +723,7 @@ export default function LandingPage() {
 
     const propUnits = units.filter((u: any) => (u.propertyId || u.property_id) === property?.id);
     const isCondo = isCondoListing(property?.type, property) || String(property?.type || "").toLowerCase() === "condominium" || String(property?.type || "").toLowerCase() === "building";
-    if (propertyTypeFilter !== "properties" && (isCondo || propUnits.length > 0) && propUnits.length > 0) {
+    if (propertyTypeFilter !== "properties" && isCondo && propUnits.length > 0) {
       return false;
     }
 
@@ -730,6 +752,24 @@ export default function LandingPage() {
     if (propertyTypeFilter === "house") return false;
 
     const parentProperty = properties.find((p) => p.id === (unit.propertyId || unit.property_id));
+
+    // Exclude units belonging to standalone residential houses, since the house is already listed under properties
+    const isParentHouse = Boolean(
+      parentProperty && (
+        ["house", "villa", "residential"].includes((parentProperty.type || "").toLowerCase()) ||
+        /house|villa|camella|home|subdivision/i.test(parentProperty.name || "")
+      )
+    );
+    const isUnitHouse = Boolean(
+      ["house", "villa", "residential"].includes((unit.type || "").toLowerCase()) ||
+      /house|villa|camella|home/i.test(unit.name || "") ||
+      /house/i.test(unit.unitNumber || unit.unit_number || "")
+    );
+
+    if (isParentHouse || (isUnitHouse && parentProperty)) {
+      return false;
+    }
+
     const unitNumber = String(unit.unitNumber || unit.unit_number || "");
     const condoName = unit.name || unit.title || parentProperty?.name || "";
     const unitLocation = [unit.address, unit.city, unit.province, unit.location, parentProperty?.location, parentProperty?.city, parentProperty?.province].filter(Boolean).join(" ");
@@ -2341,6 +2381,11 @@ export default function LandingPage() {
                                   </span>
                                 )}
                               </>
+                            ) : unitDetails.isHouse ? (
+                              <>
+                                <Home className="h-4 w-4 text-blue-600 shrink-0" />
+                                <span>{unitDetails.unitTypeLabel}</span>
+                              </>
                             ) : (
                               <>
                                 <Building2 className="h-4 w-4 text-blue-600 shrink-0" />
@@ -3713,7 +3758,7 @@ export default function LandingPage() {
         </summary>
         <aside aria-label="Property owner contact information" className="contact-popover absolute bottom-full right-0 mb-3 max-h-[70vh] w-[min(360px,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-blue-700">RentTrack contacts</p>
-          <h2 className="mt-1 text-lg font-bold text-slate-900">Property Owner</h2>
+          <h2 className="mt-1 text-base font-bold text-slate-900">Landlord &amp; Owner Directory</h2>
           {contactLoading ? <p className="py-6 text-sm text-slate-500">Loading contacts...</p> : contactError ? <p role="alert" className="py-5 text-sm text-red-700">{contactError}</p> : contactPeople && (
             <div className="mt-2">
               <ContactGroup contacts={contactPeople.owners} emptyMessage="No owner contact details are public right now." />

@@ -33,14 +33,14 @@
 .reset svg { width: 15px; height: 15px; }
 .export { display: inline-flex; align-items: center; gap: 7px; background: #0872ff !important; color: white !important; }
 .export:hover { background: #005bdf !important; }
-.metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px; }
-.metric { display: flex; min-width: 0; align-items: flex-start; gap: 17px; padding: 19px; border: 1px solid #e2edfc; border-radius: 12px; background: white; box-shadow: 0 3px 8px rgb(19 63 124 / 3%); }
-.metricIcon { display: flex; flex-shrink: 0; width: 52px; height: 52px; align-items: center; justify-content: center; border-radius: 19px; }
-.metricIcon svg { width: 27px; height: 27px; stroke-width: 2.4; }
-.metricCopy { min-width: 0; }
-.metricCopy > p { margin: 2px 0 8px; font-size: 12px; color: #355b94; }
-.metricCopy > strong { display: block; color: #071d45; font-size: clamp(20px,1.6vw,26px); font-weight: 750; letter-spacing: -.035em; line-height: 1.2; overflow-wrap: anywhere; }
-.metricCopy > small { display: block; margin-top: 7px; color: #5778ad; font-size: 11px; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.metric { display: flex; min-width: 0; align-items: center; gap: 11px; padding: 12px 14px; border: 1px solid #e2edfc; border-radius: 10px; background: white; box-shadow: 0 2px 5px rgb(19 63 124 / 3%); }
+.metricIcon { display: flex; flex-shrink: 0; width: 38px; height: 38px; align-items: center; justify-content: center; border-radius: 10px; }
+.metricIcon svg { width: 19px; height: 19px; stroke-width: 2.2; }
+.metricCopy { min-width: 0; flex: 1; }
+.metricCopy > p { margin: 0 0 2px; font-size: 11px; font-weight: 500; color: #4b6f9e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+.metricCopy > strong { display: block; color: #071d45; font-size: clamp(16px, 1.25vw, 19px); font-weight: 750; letter-spacing: -.02em; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.metricCopy > small { display: block; margin-top: 2px; color: #698ab8; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
 .blue { background: #e5efff; color: #086aff; }
 .green { background: #dcf8e9; color: #079c58; }
 .amber { background: #fff3d9; color: #e89200; }
@@ -74,11 +74,12 @@
 .actions { display: inline-flex; align-items: center; gap: 5px; }
 .pagination { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; padding: 8px 5px 0; color: #6381b0; font-size: 11px; }
 .pagination nav { display: flex; align-items: center; gap: 6px; }
-.pagination button { display: inline-flex; width: 32px; height: 32px; justify-content: center; align-items: center; border: 1px solid #dfebfc; border-radius: 7px; background: white; color: #4b72ae; font-size: 12px; }
+.pagination button { display: inline-flex; width: 32px; height: 32px; justify-content: center; align-items: center; border: 1px solid #dfebfc; border-radius: 7px; background: white; color: #4b72ae; font-size: 12px; transition: all 0.15s ease; cursor: pointer; }
 .pagination button svg { width: 15px; height: 15px; }
-.pagination button:hover { background: #eff5ff; }
+.pagination button:hover { background: #eff5ff; color: #0872ff; }
 .pagination button:disabled { opacity: .4; cursor: not-allowed; }
-.pagination .activePage { border-color: #0872ff; background: #0872ff; color: white; box-shadow: 0 3px 6px rgb(8 114 255 / 15%); }
+.pagination button.activePage, .pagination .activePage { border-color: #0872ff !important; background: #0872ff !important; color: #ffffff !important; box-shadow: 0 3px 6px rgb(8 114 255 / 15%); font-weight: 700; }
+.pagination button.activePage:hover, .pagination .activePage:hover { background: #005fe6 !important; color: #ffffff !important; }
 .pagination button:focus-visible, .reset:focus-visible { outline: 2px solid #0872ff; outline-offset: 3px; }
 .tabs { display: flex; width: fit-content; max-width: 100%; flex-wrap: wrap; align-items: center; gap: 4px; border: 1px solid #e0ebfa; border-radius: 10px; background: white; padding: 4px; }
 .tabs button { min-height: 34px; padding: 7px 14px; border-radius: 7px; font-size: 12px; font-weight: 600; color: #5476aa; }
@@ -87,8 +88,8 @@
 .empty { display: flex; min-height: 220px; align-items: center; justify-content: center; flex-direction: column; padding: 30px; gap: 10px; text-align: center; color: #597dab; font-size: 13px; }
 .empty > svg { width: 36px; height: 36px; color: #9bb2d0; }
 .empty strong { color: #203f69; font-size: 15px; }
-@media(max-width:1200px) { .metric { gap: 12px; padding: 17px 13px; } .metricIcon { width: 44px; height: 44px; border-radius: 16px; } .metricCopy > p { font-size: 11px; } .metrics { gap: 10px; } }
+@media(max-width:1200px) { .metric { gap: 9px; padding: 11px 12px; } .metricIcon { width: 34px; height: 34px; border-radius: 9px; } .metricIcon svg { width: 17px; height: 17px; } .metricCopy > p { font-size: 10.5px; } .metricCopy > strong { font-size: 16px; } .metrics { gap: 8px; } }
 @media(max-width:900px) { .metrics { grid-template-columns: repeat(2,minmax(0,1fr)); } .toolbar { gap: 10px; } .search { flex-basis: 100%; } .filter, .filterCompact { flex: 1 1 140px; } .bannerActions { margin-left: 0; } }
-@media(max-width:600px) { .page { gap: 14px; } .banner { min-height: auto; gap: 12px; padding: 15px 12px; flex-wrap: wrap; max-width: 100%; min-width: 0; } .bannerIcon { width: 40px; height: 40px; border-radius: 12px; } .bannerIcon svg { width: 22px; height: 22px; } .bannerCopy { flex: 1; min-width: 0; } .bannerCopy h1 { font-size: 20px; word-break: break-word; } .bannerCopy > div { font-size: 12px; max-width: 100%; word-break: break-word; } .banner::after { background: linear-gradient(90deg,#edf5ff 5%,rgb(232 242 255 / 93%) 70%,rgb(232 242 255 / 63%)); } .bannerActions { flex-basis: 100%; } .metric { gap: 10px; padding: 14px 10px; } .metricIcon { width: 36px; height: 36px; border-radius: 13px; } .metricIcon svg { width: 21px; height: 21px; } .metricCopy > strong { font-size: 20px; } .metricCopy > small { font-size: 10px; } .metricCopy > p { font-size: 10px; margin-top: 0; } .toolbar { padding: 11px; } .filterCompact, .filter { flex: 1 1 100%; min-width: 0; } .toolbarActions { width: 100%; margin-left: 0; justify-content: flex-start; flex-wrap: wrap; gap: 8px; } .tablePanel { padding: 11px; } .tableTitle { font-size: 18px; } .tableControls select { width: 185px; font-size: 11px; } .pagination { font-size: 10px; } }
+@media(max-width:600px) { .page { gap: 14px; } .banner { min-height: auto; gap: 12px; padding: 15px 12px; flex-wrap: wrap; max-width: 100%; min-width: 0; } .bannerIcon { width: 40px; height: 40px; border-radius: 12px; } .bannerIcon svg { width: 22px; height: 22px; } .bannerCopy { flex: 1; min-width: 0; } .bannerCopy h1 { font-size: 20px; word-break: break-word; } .bannerCopy > div { font-size: 12px; max-width: 100%; word-break: break-word; } .banner::after { background: linear-gradient(90deg,#edf5ff 5%,rgb(232 242 255 / 93%) 70%,rgb(232 242 255 / 63%)); } .bannerActions { flex-basis: 100%; } .metric { gap: 8px; padding: 10px 10px; } .metricIcon { width: 32px; height: 32px; border-radius: 8px; } .metricIcon svg { width: 16px; height: 16px; } .metricCopy > strong { font-size: 15px; } .metricCopy > small { font-size: 9.5px; } .metricCopy > p { font-size: 9.5px; margin-top: 0; } .toolbar { padding: 11px; } .filterCompact, .filter { flex: 1 1 100%; min-width: 0; } .toolbarActions { width: 100%; margin-left: 0; justify-content: flex-start; flex-wrap: wrap; gap: 8px; } .tablePanel { padding: 11px; } .tableTitle { font-size: 18px; } .tableControls select { width: 185px; font-size: 11px; } .pagination { font-size: 10px; } }
 @media(max-width:440px) { .metrics { grid-template-columns: 1fr; } }
 

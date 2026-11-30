@@ -475,7 +475,13 @@ export default function TenantUnitsPage() {
           {filteredCondoUnits.map((unit) => {
             const isAssigned = isMyUnit(unit);
             const parentProperty = unit.propertyId ? properties.find((p) => p.id === unit.propertyId) : undefined;
-            const buildingName = unit.name || parentProperty?.name || "Condominium Unit";
+            const uType = (unit.type || "").toLowerCase();
+            const pType = (parentProperty?.type || "").toLowerCase();
+            const isHouseUnit = ["house", "villa", "residential"].includes(uType) ||
+              ["house", "villa", "residential"].includes(pType) ||
+              /house|villa|camella|home/i.test(unit.name || "") ||
+              /house/i.test(unit.unitNumber || "");
+            const buildingName = unit.name || parentProperty?.name || (isHouseUnit ? "Residential House" : "Condominium Unit");
             const unitLabel = String(unit.unitNumber || "").replace(/^unit\s*/i, "");
             const address = [unit.address || parentProperty?.location, unit.city, unit.province].filter(Boolean).join(", ");
             const coverImage = unit.imageUrl || unit.imageUrls?.[0] || parentProperty?.imageUrl || parentProperty?.imageUrls?.[0] || null;
@@ -536,11 +542,18 @@ export default function TenantUnitsPage() {
                       </p>
                     )}
                     <div className="flex items-center gap-4 text-xs text-slate-500 mt-3.5 pt-3.5 border-t border-slate-100">
-                      <span className="font-medium text-slate-700 flex items-center gap-1">
-                        <Building2 className="h-3.5 w-3.5 text-slate-400" />
-                        Condominium Unit
-                      </span>
-                      {unit.floor !== undefined && unit.floor !== null && String(unit.floor) !== "" && (
+                      {isHouseUnit ? (
+                        <span className="font-medium text-slate-700 flex items-center gap-1">
+                          <Home className="h-3.5 w-3.5 text-slate-400" />
+                          Residential House
+                        </span>
+                      ) : (
+                        <span className="font-medium text-slate-700 flex items-center gap-1">
+                          <Building2 className="h-3.5 w-3.5 text-slate-400" />
+                          Condominium Unit
+                        </span>
+                      )}
+                      {!isHouseUnit && unit.floor !== undefined && unit.floor !== null && String(unit.floor) !== "" && (
                         <span className="flex items-center gap-1 font-medium text-slate-700">
                           <Square className="h-3.5 w-3.5 text-slate-400" />
                           Floor {unit.floor}

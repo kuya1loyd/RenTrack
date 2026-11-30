@@ -235,6 +235,54 @@ export async function POST(request: NextRequest) {
     const unitId = sanitized.unitId || tenantRecord?.unitId || "";
     const propertyName = sanitized.propertyName || tenantRecord?.propertyName || "";
 
+    // Block payment if tenant unit assignment was not approved by the property owner
+    if (user.role === "tenant") {
+      let assignmentStatus = tenantRecord?.assignmentStatus || "";
+      let unitIdFromDb = tenantRecord?.unitId || "";
+      let propNameFromDb = tenantRecord?.propertyName || "";
+      let unitNumFromDb = tenantRecord?.unitNumber || "";
+
+      try {
+        const { data: dbTenant } = await getAdminSupabase()
+          .from("tenants")
+          .select("id, assignment_status, unit_id, property_name, unit_number, status")
+          .eq("id", targetTenantId)
+          .maybeSingle();
+
+        if (dbTenant) {
+          if (dbTenant.assignment_status) assignmentStatus = dbTenant.assignment_status;
+          if (dbTenant.unit_id) unitIdFromDb = dbTenant.unit_id;
+          if (dbTenant.property_name) propNameFromDb = dbTenant.property_name;
+          if (dbTenant.unit_number) unitNumFromDb = dbTenant.unit_number;
+        }
+      } catch (err) {
+        console.warn("Could not query direct tenant assignment status:", err);
+      }
+
+      const hasAssignedUnit = Boolean(unitIdFromDb || propNameFromDb || unitNumFromDb || sanitized.unitId);
+      const isApprovedByOwner = assignmentStatus === "confirmed" && hasAssignedUnit;
+
+      if (!isApprovedByOwner) {
+        const isPending = assignmentStatus === "pending" || hasAssignedUnit;
+        await logAudit(
+          auth.userId,
+          "payment_blocked_unapproved_assignment",
+          { targetTenantId, assignmentStatus, isPending },
+          auth.ip,
+          auth.userAgent
+        );
+        return NextResponse.json(
+          {
+            success: false,
+            error: isPending
+              ? "Your unit assignment is currently pending approval by the property owner. You cannot perform any payments until the owner approves your unit assignment."
+              : "You do not have an approved unit assignment. Payments cannot be made until your unit assignment is approved by the property owner.",
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     let inquiryAgent: any = null;
     if (targetTenant?.email) {
       try {
