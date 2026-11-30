@@ -53,19 +53,68 @@ export default function AgentsPage() {
         if (mounted) setLoading(false);
       }
     })();
-    fetch("/api/data/properties")
-      .then(async (response) => {
-        const data = await safeParseJson(response);
-        if (!response.ok || !data.success || data.degraded || !Array.isArray(data.properties)) return;
-        const counts: Record<string, number> = {};
-        for (const property of data.properties) {
-          if (typeof property.agentId === "string") counts[property.agentId] = (counts[property.agentId] || 0) + 1;
-        }
-        if (mounted) setListingCounts(counts);
-      })
-      .catch(() => { /* Agent profiles remain available when listing counts cannot load. */ });
     return () => { mounted = false; };
   }, []);
+
+  useEffect(() => {
+    if (agents.length === 0) return;
+    let mounted = true;
+    Promise.all([
+      fetch("/api/data/properties").then(res => safeParseJson(res)).catch(() => ({ success: false })),
+      fetch("/api/data/units").then(res => safeParseJson(res)).catch(() => ({ success: false })),
+    ]).then(([propData, unitData]) => {
+      if (!mounted) return;
+      const properties: any[] = propData && propData.success && Array.isArray(propData.properties) ? propData.properties : [];
+      const units: any[] = unitData && unitData.success && Array.isArray(unitData.units) ? unitData.units : [];
+      
+      const counts: Record<string, number> = {};
+      for (const agent of agents) {
+        const agentId = String(agent.id || "").trim().toLowerCase();
+        const agentEmail = String(agent.email || "").trim().toLowerCase();
+        const loc = `${agent.location || ""}`.toLowerCase();
+        const tokens = loc.split(/[\s,.-]+/).map(t => t.trim()).filter(t => t.length >= 3);
+        if (loc.includes("cebu")) tokens.push("cebu", "mandaue", "lapulapu", "lapu-lapu", "talisay", "bakilid", "bacalso", "rama");
+        if (loc.includes("davao")) tokens.push("davao", "bacaca", "dizon");
+        if (loc.includes("butuan")) tokens.push("butuan", "agusan", "kananga", "taguibo");
+        if (loc.includes("manila")) tokens.push("manila", "pasay", "makati", "taguig", "quezon", "moa", "edsa");
+
+        const matchedProps = properties.filter((p) => {
+          const pAgentId = String(p.agentId || p.agent_id || "").trim().toLowerCase();
+          const pCreatedBy = String(p.createdBy || p.created_by || "").trim().toLowerCase();
+          if (pAgentId && (pAgentId === agentId || pAgentId === agentEmail)) return true;
+          if (pCreatedBy && (pCreatedBy === agentId || pCreatedBy === agentEmail)) return true;
+          if (p.status && p.status !== "active") return false;
+          const fullLoc = `${p.location || ""} ${p.city || ""} ${p.province || ""} ${p.address || ""} ${p.name || ""}`.toLowerCase();
+          return tokens.length > 0 && tokens.some(tok => fullLoc.includes(tok));
+        });
+
+        const matchedPropIds = new Set(matchedProps.map(p => p.id));
+
+        const matchedUnits = units.filter((u) => {
+          const parentProp = properties.find(p => p.id === (u.propertyId || u.property_id));
+          const isHouse = Boolean(
+            parentProp && (
+              ["house", "villa", "residential"].includes((parentProp.type || "").toLowerCase()) ||
+              /house|villa|camella|home|subdivision/i.test(parentProp.name || "")
+            )
+          );
+          if (isHouse) return false;
+
+          const uAgentId = String(u.agentId || u.agent_id || "").trim().toLowerCase();
+          const uCreatedBy = String(u.createdBy || u.created_by || "").trim().toLowerCase();
+          if (uAgentId && (uAgentId === agentId || uAgentId === agentEmail)) return true;
+          if (uCreatedBy && (uCreatedBy === agentId || uCreatedBy === agentEmail)) return true;
+          if (u.propertyId && matchedPropIds.has(u.propertyId)) return true;
+          const fullLoc = `${u.address || ""} ${u.city || ""} ${u.province || ""} ${u.name || ""} ${parentProp?.location || ""} ${parentProp?.city || ""} ${parentProp?.province || ""}`.toLowerCase();
+          return tokens.length > 0 && tokens.some(tok => fullLoc.includes(tok));
+        });
+
+        counts[agent.id] = matchedProps.length + matchedUnits.length;
+      }
+      if (mounted) setListingCounts(counts);
+    }).catch(() => { /* Agent profiles remain available when listing counts cannot load. */ });
+    return () => { mounted = false; };
+  }, [agents]);
 
   const locations = Array.from(new Set(agents.map((agent) => agent.location?.trim()).filter((value): value is string => Boolean(value))))
     .sort((first, second) => first.localeCompare(second));

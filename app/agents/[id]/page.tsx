@@ -42,8 +42,14 @@ type Agent = {
 type AgentProperty = {
   id: string;
   agentId?: string;
+  agent_id?: string;
+  createdBy?: string;
+  created_by?: string;
   name: string;
   location: string;
+  city?: string;
+  province?: string;
+  address?: string;
   type?: string;
   status?: string;
   availabilityStatus?: string;
@@ -56,14 +62,20 @@ type AgentProperty = {
 type AgentUnit = {
   id: string;
   propertyId?: string;
+  property_id?: string;
   unitNumber: string;
   floor?: number | null;
   status?: string;
   rentAmount?: number;
   address?: string;
+  city?: string;
+  province?: string;
   imageUrl?: string | null;
   imageUrls?: string[];
   agentId?: string;
+  agent_id?: string;
+  createdBy?: string;
+  created_by?: string;
   type?: string;
   name?: string;
 };
@@ -320,24 +332,63 @@ function AgentProfilePageContent() {
   }, [agent, urlPropertyId]);
 
   // Determine which properties and units are in this agent's care:
-  // 1. Direct assignment (p.agentId === agent.id)
-  // 2. OR location match (agent location matches property location or unit address)
+  // 1. Direct assignment (p.agentId === agent.id or snake_case or email or name)
+  // 2. Created by agent (p.createdBy === agent.id or email)
+  // 3. Parent / child inheritance (units belonging to an agent's property, or property with an agent's unit)
+  // 4. Territory / location match (agent location matches property/unit location, city, province, address, name)
   const agentTokens = useMemo(() => {
     if (!agent) return [];
     const loc = `${agent.location || ""}`.toLowerCase();
-    return loc.split(/[\s,.-]+/).map(t => t.trim()).filter(t => t.length >= 3);
+    const tokens = loc.split(/[\s,.-]+/).map(t => t.trim()).filter(t => t.length >= 3);
+    // Expand Philippine location aliases & metro areas:
+    if (loc.includes("cebu")) {
+      tokens.push("cebu", "mandaue", "lapulapu", "lapu-lapu", "talisay", "bakilid", "bacalso", "rama");
+    }
+    if (loc.includes("davao")) {
+      tokens.push("davao", "bacaca", "dizon");
+    }
+    if (loc.includes("butuan")) {
+      tokens.push("butuan", "agusan", "kananga", "taguibo");
+    }
+    if (loc.includes("manila")) {
+      tokens.push("manila", "pasay", "makati", "taguig", "quezon", "moa", "edsa");
+    }
+    return Array.from(new Set(tokens));
   }, [agent]);
 
   const matchedProperties = useMemo(() => {
     if (!agent) return [];
+    const agentId = String(agent.id || "").trim().toLowerCase();
+    const agentEmail = String(agent.email || "").trim().toLowerCase();
+    const agentName = String(agent.name || "").trim().toLowerCase();
+
     return properties.filter((property) => {
-      if (property.agentId === agent.id) return true;
+      const propAgentId = String(property.agentId || property.agent_id || "").trim().toLowerCase();
+      const propCreatedBy = String(property.createdBy || property.created_by || "").trim().toLowerCase();
+
+      // 1. Direct assignment or created by agent (by ID, email, or name)
+      if (propAgentId && (propAgentId === agentId || propAgentId === agentEmail || propAgentId === agentName)) return true;
+      if (propCreatedBy && (propCreatedBy === agentId || propCreatedBy === agentEmail)) return true;
+
+      // 2. Check if any unit under this property is explicitly assigned to this agent
+      const hasAssignedUnit = units.some((u) => {
+        const uPropId = u.propertyId || u.property_id;
+        if (uPropId !== property.id) return false;
+        const uAgentId = String(u.agentId || u.agent_id || "").trim().toLowerCase();
+        return uAgentId && (uAgentId === agentId || uAgentId === agentEmail || uAgentId === agentName);
+      });
+      if (hasAssignedUnit) return true;
+
+      // 3. Status filter: only active properties are displayed publically
       if (property.status && property.status !== "active") return false;
-      const propLoc = (property.location || "").toLowerCase();
-      if (agentTokens.length > 0 && agentTokens.some(tok => propLoc.includes(tok))) return true;
+
+      // 4. Location / territory match against location, city, province, address, name
+      const fullPropLoc = `${property.location || ""} ${property.city || ""} ${property.province || ""} ${property.address || ""} ${property.name || ""}`.toLowerCase();
+      if (agentTokens.length > 0 && agentTokens.some(tok => fullPropLoc.includes(tok))) return true;
+
       return false;
     });
-  }, [agent, properties, agentTokens]);
+  }, [agent, properties, units, agentTokens]);
 
   const matchedPropertyIds = useMemo(() => {
     return new Set(matchedProperties.map(p => p.id));
@@ -345,8 +396,13 @@ function AgentProfilePageContent() {
 
   const matchedUnits = useMemo(() => {
     if (!agent) return [];
+    const agentId = String(agent.id || "").trim().toLowerCase();
+    const agentEmail = String(agent.email || "").trim().toLowerCase();
+    const agentName = String(agent.name || "").trim().toLowerCase();
+
     return units.filter((unit) => {
-      const parentProp = properties.find((p) => p.id === unit.propertyId);
+      const propId = unit.propertyId || unit.property_id;
+      const parentProp = properties.find((p) => p.id === propId);
       const isParentHouse = Boolean(
         parentProp && (
           ["house", "villa", "residential"].includes((parentProp.type || "").toLowerCase()) ||
@@ -364,10 +420,20 @@ function AgentProfilePageContent() {
         return false;
       }
 
-      if (unit.agentId === agent.id) return true;
-      if (unit.propertyId && matchedPropertyIds.has(unit.propertyId)) return true;
-      const unitAddr = (unit.address || "").toLowerCase();
-      if (agentTokens.length > 0 && agentTokens.some(tok => unitAddr.includes(tok))) return true;
+      const unitAgentId = String(unit.agentId || unit.agent_id || "").trim().toLowerCase();
+      const unitCreatedBy = String(unit.createdBy || unit.created_by || "").trim().toLowerCase();
+
+      // 1. Direct unit assignment or created by agent
+      if (unitAgentId && (unitAgentId === agentId || unitAgentId === agentEmail || unitAgentId === agentName)) return true;
+      if (unitCreatedBy && (unitCreatedBy === agentId || unitCreatedBy === agentEmail)) return true;
+
+      // 2. Parent property match (if parent property is in agent's care, this condo unit is too)
+      if (propId && matchedPropertyIds.has(propId)) return true;
+
+      // 3. Location / territory match against unit address, city, province, name, or parent property location
+      const fullUnitLoc = `${unit.address || ""} ${unit.city || ""} ${unit.province || ""} ${unit.name || ""} ${parentProp?.location || ""} ${parentProp?.city || ""} ${parentProp?.province || ""}`.toLowerCase();
+      if (agentTokens.length > 0 && agentTokens.some(tok => fullUnitLoc.includes(tok))) return true;
+
       return false;
     });
   }, [agent, units, properties, matchedPropertyIds, agentTokens]);
@@ -777,14 +843,14 @@ function AgentProfilePageContent() {
                           <div className={styles.listingTitleRow}>
                             <div>
                               <span className={styles.propertyType}>Unit Listing</span>
-                              <h3>Unit {unit.unitNumber}{unit.floor ? ` · Floor ${unit.floor}` : ""}</h3>
+                              <h3>{unit.name ? (unit.name.toLowerCase().includes(unit.unitNumber.toLowerCase()) ? unit.name : `${unit.name} · Unit ${unit.unitNumber}`) : `Unit ${unit.unitNumber}`}{unit.floor ? ` · Floor ${unit.floor}` : ""}</h3>
                               {parentProp && <p className={styles.unitParentProperty}>in {parentProp.name}</p>}
                             </div>
                             <Home size={18} aria-hidden="true" className="text-slate-500" />
                           </div>
                           <p className={styles.propertyLocation}>
                             <MapPin size={14} aria-hidden="true" />
-                            {unit.address || parentProp?.location || "Location on request"}
+                            {unit.address || (unit.city ? `${unit.city}${unit.province ? `, ${unit.province}` : ""}` : parentProp?.location) || "Location on request"}
                           </p>
                           {Number(unit.rentAmount) > 0 && (
                             <p className={styles.unitPriceTag}>₱{Number(unit.rentAmount).toLocaleString()} / month</p>
