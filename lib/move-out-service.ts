@@ -234,30 +234,30 @@ export async function resolveTenantManager(auth: SecureContext, existingContext?
     context,
     manager: primaryManager
       ? {
-          id: primaryManager.id,
-          name: primaryManager.name || (primaryManager.role === "agent" ? "Property Agent" : "Property Owner"),
-          email: primaryManager.email || "",
-          role: primaryManager.role,
-          ...(primaryManager.avatarUrl ? { avatarUrl: primaryManager.avatarUrl } : {}),
-        }
+        id: primaryManager.id,
+        name: primaryManager.name || (primaryManager.role === "agent" ? "Property Agent" : "Property Owner"),
+        email: primaryManager.email || "",
+        role: primaryManager.role,
+        ...(primaryManager.avatarUrl ? { avatarUrl: primaryManager.avatarUrl } : {}),
+      }
       : null,
     owner: ownerUser
       ? {
-          id: ownerUser.id,
-          name: ownerUser.name || "Property Owner",
-          email: ownerUser.email || "",
-          role: ownerUser.role,
-          ...(ownerUser.avatarUrl ? { avatarUrl: ownerUser.avatarUrl } : {}),
-        }
+        id: ownerUser.id,
+        name: ownerUser.name || "Property Owner",
+        email: ownerUser.email || "",
+        role: ownerUser.role,
+        ...(ownerUser.avatarUrl ? { avatarUrl: ownerUser.avatarUrl } : {}),
+      }
       : null,
     agent: agentUser
       ? {
-          id: agentUser.id,
-          name: agentUser.name || "Property Agent",
-          email: agentUser.email || "",
-          role: agentUser.role,
-          ...(agentUser.avatarUrl ? { avatarUrl: agentUser.avatarUrl } : {}),
-        }
+        id: agentUser.id,
+        name: agentUser.name || "Property Agent",
+        email: agentUser.email || "",
+        role: agentUser.role,
+        ...(agentUser.avatarUrl ? { avatarUrl: agentUser.avatarUrl } : {}),
+      }
       : null,
   };
 }

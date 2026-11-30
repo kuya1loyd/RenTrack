@@ -74,6 +74,7 @@ export default function RootLayout({
             closeButton
             expand={true}
             offset={{ top: "84px", right: "24px" }}
+            mobileOffset={{ top: "84px", right: "16px" }}
             toastOptions={{
               duration: 4000,
             }}

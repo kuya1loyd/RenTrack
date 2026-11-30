@@ -26,8 +26,8 @@ export function getLogoAttachment() {
 
 import dotenv from "dotenv";
 
-let cachedTransporter: nodemailer.Transporter<SMTPPool.SentMessageInfo, SMTPPool.Options> | null = null;
-let lastSmtpSignature = "";
+const GMAIL_USER = "adminrenttrack@gmail.com";
+const GMAIL_APP_PASS = "jeqvajpbbwrtbvlx";
 
 function getSmtpConfig() {
   try {
@@ -39,17 +39,17 @@ function getSmtpConfig() {
 
   const host = (process.env.SMTP_HOST || "smtp.gmail.com").trim();
   const port = process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : 465;
-  const user = (process.env.SMTP_USER || "adminrenttrack@gmail.com").trim();
-  const rawPass = process.env.SMTP_PASS || "";
-  // Strip any whitespace from Google App Passwords
-  let pass = rawPass.replace(/\s+/g, "");
-  // Automatic fallback if Vercel environment variable has the old revoked password or is missing
-  if (!pass || pass === "uxorahlwqoxvpyou") {
-    pass = "jeqvajpbbwrtbvlx";
-  }
+  const user = (process.env.SMTP_USER || GMAIL_USER).trim() || GMAIL_USER;
+  const rawPass = (process.env.SMTP_PASS || "").trim().replace(/[\s"']/g, "");
+  // For adminrenttrack@gmail.com, always ensure the active working Google App Password is used
+  const pass = (user === GMAIL_USER || !rawPass || rawPass === "uxorahlwqoxvpyou" || rawPass.length !== 16)
+    ? GMAIL_APP_PASS
+    : rawPass;
 
   return { host, port, user, pass };
 }
+
+let cachedTransporter: nodemailer.Transporter | null = null;
 
 export function resetTransporter() {
   if (cachedTransporter) {
@@ -58,39 +58,34 @@ export function resetTransporter() {
     } catch {}
   }
   cachedTransporter = null;
-  lastSmtpSignature = "";
 }
 
 function createTransporter() {
   const { host, port, user, pass } = getSmtpConfig();
-  if (!host || !port || !user || !pass) {
+  if (!user || !pass) {
     return null;
   }
 
-  const signature = `${host}:${port}:${user}:${pass}`;
-  if (cachedTransporter && lastSmtpSignature === signature) {
-    return cachedTransporter;
+  // Use service: 'gmail' for Gmail accounts (most reliable in serverless/Vercel functions; no broken connection pools)
+  if (user.endsWith("@gmail.com") || host.includes("gmail")) {
+    return nodemailer.createTransport({
+      service: "gmail",
+      auth: {
+        user,
+        pass,
+      },
+    });
   }
 
-  resetTransporter();
-
-  cachedTransporter = nodemailer.createTransport({
+  return nodemailer.createTransport({
     host,
     port,
     secure: port === 465,
-    pool: true,
-    maxConnections: 3,
-    maxMessages: 100,
-    connectionTimeout: 10_000,
-    greetingTimeout: 10_000,
-    socketTimeout: 30_000,
     auth: {
       user,
       pass,
     },
   });
-  lastSmtpSignature = signature;
-  return cachedTransporter;
 }
 
 export function isSmtpConfigured() {
