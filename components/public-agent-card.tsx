@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Building2, CalendarDays, Check, Mail, MapPin, MessageCircle, ThumbsUp, UserRound, X, BriefcaseBusiness } from "lucide-react";
+import { ArrowRight, Building2, CalendarDays, Check, Mail, MapPin, MessageCircle, ThumbsUp, UserRound, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import styles from "./public-agent-card.module.css";
 
@@ -264,13 +264,7 @@ export default function PublicAgentCard({
             <span>{typeof listingCount === "number" ? listingCount : "—"}</span>
           </dd>
         </div>
-        <div className={styles.metric}>
-          <dt>Experience</dt>
-          <dd title={experience || "Experience not provided"}>
-            <BriefcaseBusiness aria-hidden="true" size={15} />
-            <span>{experience || "—"}</span>
-          </dd>
-        </div>
+
         <div className={styles.metric}>
           <dt>Joined</dt>
           <dd title={memberSince || "Member date unavailable"}>

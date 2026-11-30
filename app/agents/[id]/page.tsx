@@ -10,7 +10,6 @@ import {
   Building2,
   Check,
   CheckCircle2,
-  Clock3,
   Copy,
   Home,
   LoaderCircle,
@@ -616,10 +615,6 @@ function AgentProfilePageContent() {
                 <dd>{propertiesLoading ? <span className={styles.statPlaceholder} aria-label="Loading property count" /> : propertiesError ? "—" : totalCaredCount}</dd>
               </div>
               <div>
-                <dt>Experience</dt>
-                <dd className={styles.statExperience}>{experience || "Not listed"}</dd>
-              </div>
-              <div>
                 <dt>Member since</dt>
                 <dd>{memberSince || "Not listed"}</dd>
               </div>
@@ -670,20 +665,6 @@ function AgentProfilePageContent() {
               </div>
             </section>
 
-            {experience && (
-              <section className={styles.aboutSection} aria-labelledby="about-title">
-                <div className={styles.sectionHeading}>
-                  <h2 id="about-title">Experience</h2>
-                </div>
-                <div className={styles.aboutBody}>
-                  <span className={styles.aboutIcon}><Clock3 size={20} aria-hidden="true" /></span>
-                  <div>
-                    <p className={styles.aboutLead}>{experience}</p>
-                    <p className={styles.aboutSub}>Experience information supplied on this member profile.</p>
-                  </div>
-                </div>
-              </section>
-            )}
 
             <section className={styles.listingsSection} aria-labelledby="listings-title">
               <div className={styles.sectionHeading}>

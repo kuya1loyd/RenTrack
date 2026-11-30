@@ -3032,11 +3032,6 @@ export default function LandingPage() {
                                         <MapPin className="h-3 w-3 text-blue-600 shrink-0" />
                                         {agent.location || selectedProperty.location || "Philippines"}
                                       </span>
-                                      {agent.experience && (
-                                        <span className="text-slate-500">
-                                          • {agent.experience}
-                                        </span>
-                                      )}
                                     </div>
                                   </div>
                                 </div>
@@ -3369,11 +3364,6 @@ export default function LandingPage() {
                                               <MapPin className="h-3 w-3 text-indigo-600 shrink-0" />
                                               {agent.location || unitDetails.completeAddress || "Philippines"}
                                             </span>
-                                            {agent.experience && (
-                                              <span className="text-slate-500">
-                                                • {agent.experience}
-                                              </span>
-                                            )}
                                           </div>
                                         </div>
                                       </div>
