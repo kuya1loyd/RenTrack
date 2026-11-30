@@ -156,7 +156,7 @@ export async function sendOtpEmail(to: string, code: string) {
   try {
     await currentTransporter.sendMail({
       from: user ? `"RentTrack" <${user}>` : undefined,
-      to,
+      to: (to || "").trim(),
       subject,
       text,
       html,
@@ -179,7 +179,7 @@ export async function sendEmail({ to, subject, text, html, bcc }: { to: string; 
   try {
     await currentTransporter.sendMail({
       from: user ? `"RentTrack" <${user}>` : undefined,
-      to,
+      to: (to || "").trim(),
       bcc,
       subject,
       text: text || html?.replace(/<[^>]+>/g, "") || "",
@@ -225,7 +225,7 @@ export async function sendSystemEmail({
     }
     const result = await currentTransporter.sendMail({
       from: user ? `"RentTrack" <${user}>` : undefined,
-      to,
+      to: (to || "").trim(),
       bcc,
       replyTo,
       subject,
