@@ -109,7 +109,15 @@ export default function AgentsPage() {
           return tokens.length > 0 && tokens.some(tok => fullLoc.includes(tok));
         });
 
-        counts[agent.id] = matchedProps.length + matchedUnits.length;
+        // Exclude condo buildings that have units so we don't double count!
+        const finalProps = matchedProps.filter((p) => {
+          const pUnits = matchedUnits.filter(u => (u.propertyId || u.property_id) === p.id);
+          const isCondo = ["condominium", "condo", "building", "tower"].includes((p.type || "").toLowerCase()) || /condo|tower|bleu|aeon/i.test(p.name);
+          if (isCondo && pUnits.length > 0) return false;
+          return true;
+        });
+
+        counts[agent.id] = finalProps.length + matchedUnits.length;
       }
       if (mounted) setListingCounts(counts);
     }).catch(() => { /* Agent profiles remain available when listing counts cannot load. */ });

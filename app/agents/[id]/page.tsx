@@ -356,7 +356,7 @@ function AgentProfilePageContent() {
     return Array.from(new Set(tokens));
   }, [agent]);
 
-  const matchedProperties = useMemo(() => {
+  const rawCaredProperties = useMemo(() => {
     if (!agent) return [];
     const agentId = String(agent.id || "").trim().toLowerCase();
     const agentEmail = String(agent.email || "").trim().toLowerCase();
@@ -379,7 +379,7 @@ function AgentProfilePageContent() {
       });
       if (hasAssignedUnit) return true;
 
-      // 3. Status filter: only active properties are displayed publically
+      // 3. Status filter: only active properties are displayed publicly
       if (property.status && property.status !== "active") return false;
 
       // 4. Location / territory match against location, city, province, address, name
@@ -390,9 +390,9 @@ function AgentProfilePageContent() {
     });
   }, [agent, properties, units, agentTokens]);
 
-  const matchedPropertyIds = useMemo(() => {
-    return new Set(matchedProperties.map(p => p.id));
-  }, [matchedProperties]);
+  const caredPropertyIds = useMemo(() => {
+    return new Set(rawCaredProperties.map(p => p.id));
+  }, [rawCaredProperties]);
 
   const matchedUnits = useMemo(() => {
     if (!agent) return [];
@@ -428,7 +428,7 @@ function AgentProfilePageContent() {
       if (unitCreatedBy && (unitCreatedBy === agentId || unitCreatedBy === agentEmail)) return true;
 
       // 2. Parent property match (if parent property is in agent's care, this condo unit is too)
-      if (propId && matchedPropertyIds.has(propId)) return true;
+      if (propId && caredPropertyIds.has(propId)) return true;
 
       // 3. Location / territory match against unit address, city, province, name, or parent property location
       const fullUnitLoc = `${unit.address || ""} ${unit.city || ""} ${unit.province || ""} ${unit.name || ""} ${parentProp?.location || ""} ${parentProp?.city || ""} ${parentProp?.province || ""}`.toLowerCase();
@@ -436,7 +436,18 @@ function AgentProfilePageContent() {
 
       return false;
     });
-  }, [agent, units, properties, matchedPropertyIds, agentTokens]);
+  }, [agent, units, properties, caredPropertyIds, agentTokens]);
+
+  const matchedProperties = useMemo(() => {
+    return rawCaredProperties.filter((property) => {
+      // If property is a condominium/building and has units in the agent's care,
+      // exclude the building itself so it doesn't double-display alongside the condo units!
+      const propUnits = matchedUnits.filter((u) => (u.propertyId || u.property_id) === property.id);
+      const isCondo = ["condominium", "condo", "building", "tower"].includes((property.type || "").toLowerCase()) || /condo|tower|bleu|aeon/i.test(property.name);
+      if (isCondo && propUnits.length > 0) return false;
+      return true;
+    });
+  }, [rawCaredProperties, matchedUnits]);
 
   const totalCaredCount = matchedProperties.length + matchedUnits.length;
 
@@ -756,7 +767,9 @@ function AgentProfilePageContent() {
               ) : (
                 <div className={styles.listingGrid}>
                   {(activeTab === "all" || activeTab === "properties") && filteredProperties.map((property, index) => {
-                    const propertyImage = safeImageSource(property.imageUrls?.[0] || property.imageUrl);
+                    const propUnits = units.filter(u => u.propertyId === property.id);
+                    const propertyImage = safeImageSource(property.imageUrls?.[0] || property.imageUrl)
+                      || safeImageSource(propUnits[0]?.imageUrls?.[0] || propUnits[0]?.imageUrl);
                     const availabilityLabel = property.availabilityStatus?.trim() || "Available";
                     return (
                       <article className={styles.listingCard} key={`prop-${property.id}`}>
@@ -792,7 +805,6 @@ function AgentProfilePageContent() {
                           </div>
                           <p className={styles.propertyLocation}><MapPin size={14} aria-hidden="true" />{property.location}</p>
                           {(() => {
-                            const propUnits = units.filter(u => u.propertyId === property.id);
                             const propRent = Number(property.monthlyRevenue || property.rentAmount || propUnits[0]?.rentAmount || 0);
                             return propRent > 0 ? (
                               <p className={styles.unitPriceTag}>₱{propRent.toLocaleString()} / month</p>
@@ -816,9 +828,16 @@ function AgentProfilePageContent() {
                   })}
 
                   {(activeTab === "all" || activeTab === "units") && filteredUnits.map((unit, index) => {
-                    const unitImage = safeImageSource(unit.imageUrls?.[0] || unit.imageUrl);
                     const parentProp = properties.find(p => p.id === unit.propertyId);
+                    const unitImage = safeImageSource(unit.imageUrls?.[0] || unit.imageUrl)
+                      || safeImageSource(parentProp?.imageUrls?.[0] || parentProp?.imageUrl);
                     const availabilityLabel = unit.status === "occupied" ? "Occupied" : "Vacant / Available";
+                    const cleanUnit = (unit.unitNumber || "").replace(/^unit\s*/i, "").trim();
+                    const rawName = (unit.name || "").trim();
+                    const hasUnitInName = /unit/i.test(rawName);
+                    const displayUnitTitle = rawName
+                      ? (hasUnitInName ? rawName : `${rawName} · Unit ${cleanUnit}`)
+                      : `Unit ${cleanUnit}`;
                     return (
                       <article className={styles.listingCard} key={`unit-${unit.id}`}>
                         <div className={styles.listingImage}>
@@ -843,7 +862,7 @@ function AgentProfilePageContent() {
                           <div className={styles.listingTitleRow}>
                             <div>
                               <span className={styles.propertyType}>Unit Listing</span>
-                              <h3>{unit.name ? (unit.name.toLowerCase().includes(unit.unitNumber.toLowerCase()) ? unit.name : `${unit.name} · Unit ${unit.unitNumber}`) : `Unit ${unit.unitNumber}`}{unit.floor ? ` · Floor ${unit.floor}` : ""}</h3>
+                              <h3>{displayUnitTitle}{unit.floor ? ` · Floor ${unit.floor}` : ""}</h3>
                               {parentProp && <p className={styles.unitParentProperty}>in {parentProp.name}</p>}
                             </div>
                             <Home size={18} aria-hidden="true" className="text-slate-500" />
