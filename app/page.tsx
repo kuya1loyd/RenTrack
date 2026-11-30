@@ -13,8 +13,7 @@ import UnitImageCarousel from "@/components/unit-image-carousel";
 import PublicAgentCard from "@/components/public-agent-card";
 import AgentCarousel from "@/components/agent-carousel";
 import { safeParseJson } from "@/lib/data";
-
-const DestinationsMap = dynamic(() => import("@/components/destinations-map"), { ssr: false });
+import PropertyLocationMap from "@/components/property-location-map-loader";
 
 type PublicAgent = {
   id: string;
@@ -2445,13 +2444,9 @@ export default function LandingPage() {
             whileInView={{ opacity: 1, scale: 1, y: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.65, ease: "easeOut" }}
-            className="relative mx-auto h-88 w-full max-w-5xl overflow-hidden rounded-2xl border border-gray-200 bg-slate-100 shadow-xl shadow-blue-950/10 sm:h-112 lg:h-128"
+            className="relative mx-auto w-full"
           >
-            <DestinationsMap
-              onSelectDestination={handleSelectDestination}
-              properties={properties}
-              units={units}
-            />
+            <PropertyLocationMap hideHeader />
           </motion.div>
         </div>
       </motion.section>

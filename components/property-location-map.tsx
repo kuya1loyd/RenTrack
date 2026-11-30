@@ -89,7 +89,8 @@ function rolePropertyHref(role: string, propertyId: string) {
   if (role === "admin") return `/dashboard/admin?tab=properties&property=${encodedId}#properties`;
   if (role === "owner") return `/dashboard/owner?tab=properties&property=${encodedId}#properties`;
   if (role === "agent") return `/dashboard/agent?tab=properties&property=${encodedId}#properties`;
-  return "/dashboard/tenant/properties-page";
+  if (role === "tenant") return "/dashboard/tenant/properties-page";
+  return "#properties";
 }
 
 function haversineDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number) {
@@ -906,12 +907,19 @@ export default function PropertyLocationMap({ hideHeader = false }: { hideHeader
 
                           <div className="flex items-center justify-between text-xs pt-1">
                             <a
-                              href={rolePropertyHref(user?.role || "tenant", property.id)}
+                              href={rolePropertyHref(user?.role || "", property.id)}
                               onMouseDown={(e) => e.stopPropagation()}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                const targetHref = rolePropertyHref(user?.role || "tenant", property.id);
+                                const targetHref = rolePropertyHref(user?.role || "", property.id);
                                 if (typeof window !== "undefined") {
+                                  if (!user) {
+                                    const elem = document.getElementById("properties");
+                                    if (elem) {
+                                      elem.scrollIntoView({ behavior: "smooth" });
+                                      return;
+                                    }
+                                  }
                                   window.dispatchEvent(
                                     new CustomEvent("renttrack-switch-tab", {
                                       detail: {

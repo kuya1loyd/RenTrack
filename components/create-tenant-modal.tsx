@@ -282,8 +282,8 @@ export default function CreateTenantModal({
                           {!selectedPropertyId
                             ? "-- Select Property First --"
                             : availableUnits.length === 0
-                            ? "No vacant units in this property"
-                            : "-- Select Available Unit --"}
+                              ? "No vacant units in this property"
+                              : "-- Select Available Unit --"}
                         </option>
                         {availableUnits.map((u) => (
                           <option key={u.id} value={u.id}>

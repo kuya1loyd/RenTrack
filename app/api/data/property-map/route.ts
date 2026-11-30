@@ -12,24 +12,30 @@ import { requireAuth, withSecurityHeaders } from "@/lib/api-security";
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = await requireAuth(request);
-    if (auth instanceof NextResponse) return auth;
+    const authResult = await requireAuth(request);
+    const isAuthenticated = !(authResult instanceof NextResponse);
+    const auth = isAuthenticated ? authResult : null;
 
-    const allowedRoles = ["admin", "owner", "agent", "tenant"];
-    if (!allowedRoles.includes(auth.user.role)) {
-      return withSecurityHeaders(NextResponse.json({ success: false, error: "Not authorized" }, { status: 403 }));
+    if (isAuthenticated && auth) {
+      const allowedRoles = ["admin", "owner", "agent", "tenant"];
+      if (!allowedRoles.includes(auth.user.role)) {
+        return withSecurityHeaders(NextResponse.json({ success: false, error: "Not authorized" }, { status: 403 }));
+      }
     }
 
     await initDatabase();
     const [allProperties, allUnits, allTenants, payments] = await Promise.all([
       getProperties(),
       getUnits(),
-      auth.user.role === "tenant" ? getTenants() : Promise.resolve([]),
-      auth.user.role === "tenant" ? Promise.resolve([]) : getPayments(),
+      auth?.user.role === "tenant" ? getTenants() : Promise.resolve([]),
+      auth && auth.user.role !== "tenant" ? getPayments() : Promise.resolve([]),
     ]);
 
     let properties = allProperties;
-    if (auth.user.role === "owner") {
+    if (!auth) {
+      // Public / landing page view: show all active properties
+      properties = allProperties.filter((property: any) => property.status !== "archived" && property.status !== "deleted");
+    } else if (auth.user.role === "owner") {
       properties = allProperties.filter((property: any) => property.createdBy === auth.userId);
     } else if (auth.user.role === "agent") {
       const agent = await findUserById(auth.userId);
@@ -139,13 +145,14 @@ export async function GET(request: NextRequest) {
         occupiedUnits,
         availableUnits,
         occupancy: totalUnits ? Math.round((occupiedUnits / totalUnits) * 100) : 0,
-        ...(auth.user.role === "tenant" ? {} : { outstandingReceivables }),
+        ...(!auth || auth.user.role === "tenant" ? {} : { outstandingReceivables }),
         status: property.status,
       };
     });
 
     const independentUnits = allUnits.filter((u: any) => {
       if (u.propertyId) return false;
+      if (!auth) return u.status !== "archived";
       if (auth.user.role === "owner") return !u.createdBy || u.createdBy === auth.userId;
       if (auth.user.role === "agent") return u.agentId === auth.userId || u.createdBy === auth.userId;
       if (auth.user.role === "tenant") return u.id === (allTenants.find((t: any) => t.id === auth.userId)?.unitId);
