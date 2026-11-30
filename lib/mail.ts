@@ -24,23 +24,56 @@ export function getLogoAttachment() {
   return [];
 }
 
-const SMTP_HOST = process.env.SMTP_HOST;
-const SMTP_PORT = process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : undefined;
-const SMTP_USER = process.env.SMTP_USER;
-const SMTP_PASS = process.env.SMTP_PASS;
+import dotenv from "dotenv";
+
 let cachedTransporter: nodemailer.Transporter<SMTPPool.SentMessageInfo, SMTPPool.Options> | null = null;
-let transporterResolved = false;
+let lastSmtpSignature = "";
+
+function getSmtpConfig() {
+  try {
+    const envPath = path.resolve(process.cwd(), ".env.local");
+    if (fs.existsSync(envPath)) {
+      dotenv.config({ path: envPath, override: true });
+    }
+  } catch {}
+
+  const host = (process.env.SMTP_HOST || "").trim();
+  const port = process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : 465;
+  const user = (process.env.SMTP_USER || "").trim();
+  const rawPass = process.env.SMTP_PASS || "";
+  // Strip any whitespace from Google App Passwords
+  const pass = rawPass.replace(/\s+/g, "");
+
+  return { host, port, user, pass };
+}
+
+export function resetTransporter() {
+  if (cachedTransporter) {
+    try {
+      cachedTransporter.close();
+    } catch {}
+  }
+  cachedTransporter = null;
+  lastSmtpSignature = "";
+}
 
 function createTransporter() {
-  if (transporterResolved) return cachedTransporter;
-  transporterResolved = true;
-  if (!SMTP_HOST || !SMTP_PORT || !SMTP_USER || !SMTP_PASS) {
+  const { host, port, user, pass } = getSmtpConfig();
+  if (!host || !port || !user || !pass) {
     return null;
   }
+
+  const signature = `${host}:${port}:${user}:${pass}`;
+  if (cachedTransporter && lastSmtpSignature === signature) {
+    return cachedTransporter;
+  }
+
+  resetTransporter();
+
   cachedTransporter = nodemailer.createTransport({
-    host: SMTP_HOST,
-    port: SMTP_PORT,
-    secure: SMTP_PORT === 465,
+    host,
+    port,
+    secure: port === 465,
     pool: true,
     maxConnections: 3,
     maxMessages: 100,
@@ -48,10 +81,11 @@ function createTransporter() {
     greetingTimeout: 10_000,
     socketTimeout: 30_000,
     auth: {
-      user: SMTP_USER,
-      pass: SMTP_PASS,
+      user,
+      pass,
     },
   });
+  lastSmtpSignature = signature;
   return cachedTransporter;
 }
 
@@ -119,9 +153,10 @@ export async function sendOtpEmail(to: string, code: string) {
     footerNote: "If you did not request this code, please ignore this email.",
   });
 
+  const { user } = getSmtpConfig();
   try {
     await currentTransporter.sendMail({
-      from: SMTP_USER ? `"RentTrack" <${SMTP_USER}>` : undefined,
+      from: user ? `"RentTrack" <${user}>` : undefined,
       to,
       subject,
       text,
@@ -129,6 +164,7 @@ export async function sendOtpEmail(to: string, code: string) {
     });
     return true;
   } catch (err) {
+    resetTransporter();
     console.error("Failed to send OTP email:", err);
     return false;
   }
@@ -140,9 +176,10 @@ export async function sendEmail({ to, subject, text, html, bcc }: { to: string; 
     throw new Error("SMTP is not configured. Please set SMTP_HOST, SMTP_PORT, SMTP_USER, and SMTP_PASS environment variables.");
   }
 
+  const { user } = getSmtpConfig();
   try {
     await currentTransporter.sendMail({
-      from: SMTP_USER ? `"RentTrack" <${SMTP_USER}>` : undefined,
+      from: user ? `"RentTrack" <${user}>` : undefined,
       to,
       bcc,
       subject,
@@ -151,6 +188,7 @@ export async function sendEmail({ to, subject, text, html, bcc }: { to: string; 
     });
     return true;
   } catch (err) {
+    resetTransporter();
     console.error("Failed to send email:", err);
     throw err;
   }
@@ -174,7 +212,8 @@ export async function sendSystemEmail({
   attachments?: any[];
 }) {
   const configured = isSmtpConfigured();
-  console.log("[Mail] SMTP configured:", configured, { to, subject, from: process.env.SMTP_USER });
+  const { user } = getSmtpConfig();
+  console.log("[Mail] SMTP configured:", configured, { to, subject, from: user });
   if (!configured) {
     console.warn("[Mail] Skipping email because SMTP is not configured.");
     return false;
@@ -186,7 +225,7 @@ export async function sendSystemEmail({
       return false;
     }
     const result = await currentTransporter.sendMail({
-      from: SMTP_USER ? `"RentTrack" <${SMTP_USER}>` : undefined,
+      from: user ? `"RentTrack" <${user}>` : undefined,
       to,
       bcc,
       replyTo,
@@ -198,6 +237,7 @@ export async function sendSystemEmail({
     console.log("[Mail] Email sent successfully:", { to, subject });
     return result;
   } catch (err) {
+    resetTransporter();
     console.error("[Mail] Failed to send email:", err);
     return false;
   }

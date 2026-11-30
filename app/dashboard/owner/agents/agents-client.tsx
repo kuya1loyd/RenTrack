@@ -912,7 +912,7 @@ export default function OwnerAgentsPage() {
       <AnimatePresence>
         {selectedApplication && (
           <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 p-4">
-            <motion.div initial={{ opacity: 0, scale: .95 }} animate={{ opacity: 1, scale: 1 }} className="w-full max-w-xl overflow-hidden rounded-2xl bg-white p-6 shadow-2xl">
+            <motion.div initial={{ opacity: 0, scale: .95 }} animate={{ opacity: 1, scale: 1 }} className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
               <div className="flex items-start justify-between">
                 <div>
                   <h3 className="text-lg font-bold">Applicant Information</h3>
@@ -1008,36 +1008,47 @@ export default function OwnerAgentsPage() {
                   </div>
                 </div>
               ) : (
-                <div className="mt-5 flex flex-wrap items-center gap-2">
-                  <Button className="flex-1 px-3.5 text-xs sm:text-sm" disabled={isSubmitting} onClick={() => handleReviewApplication("approved")}>
+                <div className="mt-6 flex flex-col gap-2.5">
+                  <Button
+                    className="w-full h-10 text-xs sm:text-sm font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-sm"
+                    disabled={isSubmitting}
+                    onClick={() => handleReviewApplication("approved")}
+                  >
                     {isSubmitting ? "Creating account..." : "Approve & Create Account"}
                   </Button>
-                  <Button
-                    variant="secondary"
-                    className="flex-1 px-3.5 text-xs sm:text-sm"
-                    onClick={() => {
-                      const app = selectedApplication;
-                      setSelectedApplication(null);
-                      openRegister();
-                      handleSelectApplicant(app.id);
-                    }}
-                  >
-                    Open in Register Form
-                  </Button>
-                  <Button variant="outline" className="px-3.5 text-xs sm:text-sm" disabled={isSubmitting} onClick={() => setShowRejectionForm(true)}>
-                    Reject
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    className="px-3.5 text-xs sm:text-sm"
-                    disabled={isSubmitting}
-                    onClick={() => {
-                      const app = selectedApplication;
-                      setApplicationToDelete(app);
-                    }}
-                  >
-                    Delete
-                  </Button>
+                  <div className="grid grid-cols-3 gap-2">
+                    <Button
+                      variant="secondary"
+                      className="h-9 px-2 text-xs rounded-xl truncate"
+                      onClick={() => {
+                        const app = selectedApplication;
+                        setSelectedApplication(null);
+                        openRegister();
+                        handleSelectApplicant(app.id);
+                      }}
+                    >
+                      Open in Register Form
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="h-9 px-2 text-xs rounded-xl"
+                      disabled={isSubmitting}
+                      onClick={() => setShowRejectionForm(true)}
+                    >
+                      Reject
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      className="h-9 px-2 text-xs rounded-xl bg-red-600 hover:bg-red-700 text-white"
+                      disabled={isSubmitting}
+                      onClick={() => {
+                        const app = selectedApplication;
+                        setApplicationToDelete(app);
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  </div>
                 </div>
               )}
             </motion.div>
